@@ -1,0 +1,5225 @@
+{
+  "$defs": {
+    "AgentSettings": {
+      "description": "A player's agent settings (decisions 4, 5, 9), stored per player on the controller:\n`GET`/`PUT /api/me/settings` (player session or device token), sent to the player's agents.",
+      "properties": {
+        "hotkey": {
+          "default": "F8",
+          "description": "Clip hotkey: one key or a combination such as `F8`, `Ctrl+Alt+S`.",
+          "type": "string"
+        },
+        "mic": {
+          "default": false,
+          "description": "Record the microphone too (off by default).",
+          "type": "boolean"
+        },
+        "quality": {
+          "$ref": "#/$defs/Quality",
+          "default": "auto"
+        }
+      },
+      "type": "object"
+    },
+    "AmongUsEvent": {
+      "description": "Among Us events.",
+      "oneOf": [
+        {
+          "description": "Game begins. Roles: `crewmate` and `impostor` for every player (secret event).",
+          "properties": {
+            "settings": {
+              "$ref": "#/$defs/AmongUsSettings"
+            },
+            "type": {
+              "const": "game_start",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "settings"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Roles: `actor` = impostor, `victim`. Secret.",
+          "properties": {
+            "room": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": {
+              "const": "kill",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Roles: `actor`. Secret.",
+          "properties": {
+            "action": {
+              "$ref": "#/$defs/VentAction"
+            },
+            "type": {
+              "const": "vent",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "action"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Roles: `caller`; `target` = reported body's owner when `reason` is body.",
+          "properties": {
+            "discussion_time_ms": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "reason": {
+              "$ref": "#/$defs/MeetingReason"
+            },
+            "type": {
+              "const": "meeting_start",
+              "type": "string"
+            },
+            "voting_time_ms": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "type",
+            "reason",
+            "discussion_time_ms",
+            "voting_time_ms"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Roles: `voter`, `target` (absent when `skipped`). Secret until meeting end.",
+          "properties": {
+            "skipped": {
+              "type": "boolean"
+            },
+            "type": {
+              "const": "vote",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "skipped"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Meeting over. `ejected` false = skip or tie.",
+          "properties": {
+            "ejected": {
+              "type": "boolean"
+            },
+            "tie": {
+              "type": "boolean"
+            },
+            "type": {
+              "const": "meeting_end",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "ejected",
+            "tie"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Roles: `target` = ejected player. `role_revealed` only if confirm ejects is on.",
+          "properties": {
+            "role_revealed": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": {
+              "const": "ejection",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Sabotage started. Roles: `actor` if known.",
+          "properties": {
+            "countdown_ms": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "sabotage_type": {
+              "type": "string"
+            },
+            "type": {
+              "const": "sabotage",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "sabotage_type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Sabotage fixed. Roles: `fixer` (possibly several).",
+          "properties": {
+            "sabotage_type": {
+              "type": "string"
+            },
+            "type": {
+              "const": "sabotage_fixed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "sabotage_type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Roles: `actor` = who finished a task, if known.",
+          "properties": {
+            "tasks_done": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "tasks_total": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": {
+              "const": "task_progress",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "tasks_done",
+            "tasks_total"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Roles: `winner` = winning players.",
+          "properties": {
+            "reason": {
+              "type": "string"
+            },
+            "type": {
+              "const": "game_end",
+              "type": "string"
+            },
+            "winner_side": {
+              "$ref": "#/$defs/AmongUsSide"
+            }
+          },
+          "required": [
+            "type",
+            "winner_side",
+            "reason"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Derived: two kills within 10 s. Roles: `actor`, `victim` (both victims).",
+          "properties": {
+            "first_kill_at": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "second_kill_at": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": {
+              "const": "double_kill",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "first_kill_at",
+            "second_kill_at"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Derived: Roles: `voter`, `target` = impostor.",
+          "properties": {
+            "type": {
+              "const": "correct_vote",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Derived: a crewmate was ejected. Roles: `target`.",
+          "properties": {
+            "type": {
+              "const": "wrong_eject",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Derived: impostor reports own kill. Roles: `actor` = impostor, `victim` = body.",
+          "properties": {
+            "type": {
+              "const": "self_report",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Derived: an impostor won without ever receiving a vote in that game. Roles: `actor` =\nthe impostor.",
+          "properties": {
+            "type": {
+              "const": "smooth_criminal",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Derived: one per player and finished game. Roles: `actor`. `role` is `crewmate` or\n`impostor`.",
+          "properties": {
+            "role": {
+              "type": "string"
+            },
+            "survived": {
+              "type": "boolean"
+            },
+            "type": {
+              "const": "player_game",
+              "type": "string"
+            },
+            "won": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "type",
+            "role",
+            "survived",
+            "won"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Derived: last crewmate/impostor alive wins. Roles: `winner`.",
+          "properties": {
+            "side": {
+              "$ref": "#/$defs/AmongUsSide"
+            },
+            "type": {
+              "const": "clutch_win",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "side"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "AmongUsSettings": {
+      "description": "Game settings relevant for the display and the rules.",
+      "properties": {
+        "anonymous_votes": {
+          "type": "boolean"
+        },
+        "confirm_ejects": {
+          "type": "boolean"
+        },
+        "discussion_time_ms": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "impostor_count": {
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "map": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "task_bar_updates": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "voting_time_ms": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "discussion_time_ms",
+        "voting_time_ms",
+        "confirm_ejects",
+        "anonymous_votes"
+      ],
+      "type": "object"
+    },
+    "AmongUsSide": {
+      "description": "Side of a game.",
+      "enum": [
+        "crewmates",
+        "impostors"
+      ],
+      "type": "string"
+    },
+    "ApiError": {
+      "description": "Error body of every non-2xx response.",
+      "properties": {
+        "error": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "error"
+      ],
+      "type": "object"
+    },
+    "AwardView": {
+      "properties": {
+        "award": {
+          "type": "string"
+        },
+        "match_no": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "mvp": {
+          "description": "The game's MVP award (rule file `mvp = true`): shown as MVP on the result card.",
+          "type": "boolean"
+        },
+        "slot": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "subjects": {
+          "description": "Player or team ids (ties → several).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "title": {
+          "type": "string"
+        },
+        "unit": {
+          "default": null,
+          "description": "Unit of the award's stat.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "value": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "award",
+        "title",
+        "subjects",
+        "value"
+      ],
+      "type": "object"
+    },
+    "ChainedEvent": {
+      "description": "Chained Together events.",
+      "oneOf": [
+        {
+          "description": "Run begins.",
+          "properties": {
+            "time_limit_ms": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "type": {
+              "const": "run_start",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Run over. `max_height_m` = chain max height. Connector convention: the chain's\nplayers are listed as role `member`; on `top` the player who reached it is `actor`.",
+          "properties": {
+            "duration_ms": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "max_height_m": {
+              "format": "double",
+              "type": "number"
+            },
+            "reason": {
+              "$ref": "#/$defs/ChainedRunEnd"
+            },
+            "type": {
+              "const": "run_end",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "reason",
+            "max_height_m",
+            "duration_ms"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Chain height every 5 s.",
+          "properties": {
+            "height_m": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": {
+              "const": "height",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "height_m"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Drop >= configured distance. Roles: `actor` = who fell first, if detectable.",
+          "properties": {
+            "fall_duration_ms": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "from_height_m": {
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "height_lost_m": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": {
+              "const": "fall",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "height_lost_m"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Derived: team record improved by >= 25 m.",
+          "properties": {
+            "height_m": {
+              "format": "double",
+              "type": "number"
+            },
+            "previous_record_m": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": {
+              "const": "new_team_record",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "height_m",
+            "previous_record_m"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Derived: fall >= X m. Roles: `actor` if detectable.",
+          "properties": {
+            "fall_duration_ms": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "height_lost_m": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": {
+              "const": "big_fall",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "height_lost_m"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Derived: fall >= Y m. Roles: `member` = all chain members, `actor` if detectable.",
+          "properties": {
+            "fall_duration_ms": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "height_lost_m": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": {
+              "const": "catastrophe",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "height_lost_m"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Derived: the lead flipped; envelope `team` = new leader.",
+          "properties": {
+            "margin_m": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": {
+              "const": "lead_change",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "margin_m"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "ChainedRunEnd": {
+      "description": "Why a run ended.",
+      "enum": [
+        "time",
+        "top"
+      ],
+      "type": "string"
+    },
+    "ClipJump": {
+      "properties": {
+        "clip": {
+          "type": "string"
+        },
+        "n": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "clip",
+        "n"
+      ],
+      "type": "object"
+    },
+    "ClipStatus": {
+      "oneOf": [
+        {
+          "enum": [
+            "requested",
+            "uploaded",
+            "failed"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "deleted",
+          "description": "Deleted by its player on `/me`: the file is gone (also from the export).",
+          "type": "string"
+        }
+      ]
+    },
+    "ClipView": {
+      "properties": {
+        "end_ms": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "event": {
+          "description": "The event that triggered it.",
+          "type": "string"
+        },
+        "hidden": {
+          "type": "boolean"
+        },
+        "id": {
+          "type": "string"
+        },
+        "match_no": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "player": {
+          "description": "Whose PC recorded it.",
+          "type": "string"
+        },
+        "rule": {
+          "type": "string"
+        },
+        "score": {
+          "format": "double",
+          "type": "number"
+        },
+        "slot": {
+          "type": "string"
+        },
+        "start_ms": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "status": {
+          "$ref": "#/$defs/ClipStatus"
+        },
+        "title": {
+          "type": "string"
+        },
+        "url": {
+          "description": "`/clips/{id}.mp4` once uploaded.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "voided": {
+          "default": false,
+          "description": "The triggering event was voided (replayed round): the clip stays, marked.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "rule",
+        "title",
+        "score",
+        "event",
+        "slot",
+        "player",
+        "start_ms",
+        "end_ms",
+        "status",
+        "hidden"
+      ],
+      "type": "object"
+    },
+    "ConEvent": {
+      "description": "CoN events.",
+      "oneOf": [
+        {
+          "description": "Untyped data from the future connector.",
+          "properties": {
+            "data": true,
+            "type": {
+              "const": "raw",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "ConfirmRequest": {
+      "description": "`POST /api/admin/results/confirm`: confirm (or override) a result; logs `core.result_confirmed`.",
+      "properties": {
+        "match_no": {
+          "description": "None = slot result.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "proposal": {
+          "description": "The `core.result_proposed` event this confirms, if any.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "slot": {
+          "type": "string"
+        },
+        "winner_team": {
+          "description": "None = draw / no point.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "slot"
+      ],
+      "type": "object"
+    },
+    "ConnectorStatus": {
+      "description": "`POST /api/connector/status` (bearer: connector token), at least every 10 s and on change.",
+      "properties": {
+        "clip_buffer_s": {
+          "default": null,
+          "description": "Ring-buffer length (seconds) the connector needs agents to keep for its current slot;\nused by the controller for games with `clip_buffer_s = \"auto\"`.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "game_op_error": {
+          "default": null,
+          "description": "Why the last game op did not work (cleared by the next one).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "game_ops": {
+          "default": [],
+          "description": "Game ops this connector carries out itself. The controller handles `replay_round`,\n`replay_match` and `extend` for all others by correcting the scores only.",
+          "items": {
+            "$ref": "#/$defs/GameOpKind"
+          },
+          "type": "array"
+        },
+        "healthy": {
+          "type": "boolean"
+        },
+        "join": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/JoinInfo"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What players need to join (shown on the screen in prepare/warmup)."
+        },
+        "live": {
+          "default": null,
+          "description": "Small game-specific live summary for the screen. PUBLIC audience: connectors must never\nput secret information in here (DESIGN §5.2)."
+        },
+        "log_tail": {
+          "description": "Last lines of the server log/console, newest last (admin UI).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "maps": {
+          "default": [],
+          "description": "Maps for `GameOp::PickMap`.",
+          "items": {
+            "$ref": "#/$defs/MapChoice"
+          },
+          "type": "array"
+        },
+        "players_online": {
+          "description": "Players currently connected to the game (roster ids), if known.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "server": {
+          "$ref": "#/$defs/ServerState"
+        },
+        "summary": {
+          "description": "Short human text (\"server running, 3/10 players\", \"container exited 137\").",
+          "type": "string"
+        },
+        "unknown_players": {
+          "default": [],
+          "description": "People on (or recently turned away from) the server who are not in the roster; the admin\nlinks them with `IdentityRequest`. Admin audience only.",
+          "items": {
+            "$ref": "#/$defs/UnknownPlayer"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "healthy",
+        "summary",
+        "server",
+        "players_online",
+        "log_tail"
+      ],
+      "type": "object"
+    },
+    "ConnectorView": {
+      "properties": {
+        "connected": {
+          "type": "boolean"
+        },
+        "id": {
+          "type": "string"
+        },
+        "last_status_ms": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "status": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ConnectorStatus"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "connected"
+      ],
+      "type": "object"
+    },
+    "CoreEvent": {
+      "description": "Game-agnostic events. `winner_team` is a team id (or `None` for draw/unknown).\n\nCorrections (`void_event`, `void_round`, `reassign`) deviate from DESIGN §2.2 in the\nfield names `match_no` / `round_no`: `match` and `round` are reserved payload names.",
+      "oneOf": [
+        {
+          "description": "Slot state change.",
+          "properties": {
+            "state": {
+              "$ref": "#/$defs/LifecycleState"
+            },
+            "type": {
+              "const": "lifecycle",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "state"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Match boundary start. Envelope `match` carries the number.",
+          "properties": {
+            "type": {
+              "const": "match_start",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Match boundary end.",
+          "properties": {
+            "type": {
+              "const": "match_end",
+              "type": "string"
+            },
+            "winner_team": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Round boundary start.",
+          "properties": {
+            "type": {
+              "const": "round_start",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Round boundary end. Connector convention: every player of the round is listed as\nrole `member` (rules count rounds played per player from it, e.g. CS2 ADR).",
+          "properties": {
+            "type": {
+              "const": "round_end",
+              "type": "string"
+            },
+            "winner_team": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Player pressed the clip hotkey. Roles: `actor` = player.",
+          "properties": {
+            "type": {
+              "const": "hotkey",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Connector proposal of a result.",
+          "properties": {
+            "detail": {
+              "description": "Free JSON with the connector's evidence."
+            },
+            "match_no": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "scope": {
+              "$ref": "#/$defs/ResultScope"
+            },
+            "type": {
+              "const": "result_proposed",
+              "type": "string"
+            },
+            "winner_team": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "scope",
+            "detail"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Admin decision. `winner_team` `None` = draw / no point.",
+          "properties": {
+            "match_no": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "proposal": {
+              "description": "Event id of the proposal this confirms.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "scope": {
+              "$ref": "#/$defs/ResultScope"
+            },
+            "type": {
+              "const": "result_confirmed",
+              "type": "string"
+            },
+            "winner_team": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "scope"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Correction: ignore the event with this id.",
+          "properties": {
+            "reason": {
+              "type": "string"
+            },
+            "target": {
+              "type": "string"
+            },
+            "type": {
+              "const": "void_event",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "target",
+            "reason"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Correction: ignore the events of that round logged before this one (the round played\nagain under the same number counts).",
+          "properties": {
+            "match_no": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "reason": {
+              "type": "string"
+            },
+            "round_no": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": {
+              "const": "void_round",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "match_no",
+            "round_no",
+            "reason"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Correction: ignore everything logged so far for that match (it is played again under\nthe same number). `match_no` `None` = everything of the slot (restart).",
+          "properties": {
+            "match_no": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "reason": {
+              "type": "string"
+            },
+            "type": {
+              "const": "void_match",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "reason"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Correction: undo a result decided so far. Scope `match`: the events of that match\noutside its rounds (end, proposal, confirmation), its rounds stay. Scope `slot`:\nproposals and confirmations of the slot result.",
+          "properties": {
+            "match_no": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "reason": {
+              "type": "string"
+            },
+            "scope": {
+              "$ref": "#/$defs/ResultScope"
+            },
+            "type": {
+              "const": "result_reopened",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "scope",
+            "reason"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The admin added this slot during the party: another run of slot `of`.",
+          "properties": {
+            "of": {
+              "type": "string"
+            },
+            "points": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "title": {
+              "type": "string"
+            },
+            "type": {
+              "const": "slot_added",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "of",
+            "title",
+            "points"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Correction: swap a participant of one event (`from`/`to` are player ids).",
+          "properties": {
+            "from": {
+              "type": "string"
+            },
+            "role": {
+              "type": "string"
+            },
+            "target": {
+              "type": "string"
+            },
+            "to": {
+              "type": "string"
+            },
+            "type": {
+              "const": "reassign",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "target",
+            "role",
+            "from",
+            "to"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Note for the players and the log (\"Round 3 is replayed\"), shown on the screen.",
+          "properties": {
+            "text": {
+              "type": "string"
+            },
+            "type": {
+              "const": "note",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "text"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Synchronised start: the screen counts down to `go_at` (epoch ms), the only start\nsignal for the players. The real start time comes from the game data.",
+          "properties": {
+            "go_at": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "text": {
+              "type": "string"
+            },
+            "type": {
+              "const": "countdown",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "go_at",
+            "text"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "CorrectionRequest": {
+      "description": "Body of `POST /api/admin/corrections`: a `core` payload plus the slot it belongs to. The\npayload's `game` tag may be omitted (`{\"type\":\"void_event\",...}`).",
+      "properties": {
+        "payload": true,
+        "slot": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "slot",
+        "payload"
+      ],
+      "type": "object"
+    },
+    "CorrectionView": {
+      "properties": {
+        "event": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "ts": {
+          "format": "int64",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "event",
+        "text",
+        "ts"
+      ],
+      "type": "object"
+    },
+    "CountdownView": {
+      "properties": {
+        "go_at": {
+          "description": "Epoch ms of GO (compare with the server clock, `GET /api/time`).",
+          "format": "int64",
+          "type": "integer"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "go_at",
+        "text"
+      ],
+      "type": "object"
+    },
+    "Cs2Event": {
+      "description": "CS2 events. Round start, match start/end are core events.",
+      "oneOf": [
+        {
+          "description": "Round result. `score_*` are the scores after this round, by side.",
+          "properties": {
+            "reason": {
+              "type": "string"
+            },
+            "score_ct": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "score_t": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": {
+              "const": "round_end",
+              "type": "string"
+            },
+            "winner_side": {
+              "$ref": "#/$defs/Cs2Side"
+            }
+          },
+          "required": [
+            "type",
+            "winner_side",
+            "reason",
+            "score_t",
+            "score_ct"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Roles: `actor` = killer, `victim`, `assister`, `flash_assister` (all optional but\nactor/victim).",
+          "properties": {
+            "attacker_blind": {
+              "type": "boolean"
+            },
+            "attacker_name": {
+              "description": "In-game name of an attacker outside the roster (bot, unknown account); with\nneither an `actor` nor this the player died by suicide, fall or the bomb.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "distance_m": {
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "headshot": {
+              "type": "boolean"
+            },
+            "noscope": {
+              "type": "boolean"
+            },
+            "through_smoke": {
+              "type": "boolean"
+            },
+            "type": {
+              "const": "kill",
+              "type": "string"
+            },
+            "victim_name": {
+              "description": "In-game name of a victim outside the roster.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "wallbang": {
+              "type": "boolean"
+            },
+            "weapon": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "weapon",
+            "headshot",
+            "wallbang",
+            "noscope",
+            "through_smoke",
+            "attacker_blind"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Roles: `actor` = attacker, `victim`.",
+          "properties": {
+            "damage": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "hitgroup": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": {
+              "const": "damage",
+              "type": "string"
+            },
+            "utility": {
+              "description": "Grenade/molotov damage.",
+              "type": "boolean"
+            },
+            "weapon": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "damage",
+            "utility"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Roles: `actor` = thrower, `victim` = blinded player.",
+          "properties": {
+            "duration_ms": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "enemy": {
+              "type": "boolean"
+            },
+            "type": {
+              "const": "blind",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "duration_ms",
+            "enemy"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Roles: `actor` = planter.",
+          "properties": {
+            "site": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": {
+              "const": "bomb_planted",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Roles: `actor` = defuser.",
+          "properties": {
+            "site": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "time_left_ms": {
+              "description": "Time left on the bomb timer.",
+              "format": "uint64",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "type": {
+              "const": "bomb_defused",
+              "type": "string"
+            },
+            "with_kit": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "site": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": {
+              "const": "bomb_exploded",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "End of one map. `scores` by team id (rounds won).",
+          "properties": {
+            "map": {
+              "type": "string"
+            },
+            "overtime": {
+              "type": "boolean"
+            },
+            "scores": {
+              "additionalProperties": {
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "type": "object"
+            },
+            "type": {
+              "const": "map_end",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "map",
+            "scores",
+            "overtime"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "End of the series. `scores` by team id (maps won).",
+          "properties": {
+            "scores": {
+              "additionalProperties": {
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "type": "object"
+            },
+            "type": {
+              "const": "series_end",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "scores"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Derived: 2k to 5k (5 = ace). Roles: `actor`.",
+          "properties": {
+            "count": {
+              "format": "uint8",
+              "maximum": 255,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "first_kill_at": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "last_kill_at": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": {
+              "const": "multikill",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "count",
+            "first_kill_at",
+            "last_kill_at"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Derived: 1vN won, N >= 2. Roles: `actor`.",
+          "properties": {
+            "opponents": {
+              "format": "uint8",
+              "maximum": 255,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": {
+              "const": "clutch",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "opponents"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Derived: first kill of a round. Roles: `actor`, `victim`.",
+          "properties": {
+            "type": {
+              "const": "opening_kill",
+              "type": "string"
+            },
+            "weapon": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "weapon"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Derived: Roles: `actor`, `victim`.",
+          "properties": {
+            "type": {
+              "const": "knife_kill",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Derived: defuse while enemies are alive and not looking. Roles: `actor`.",
+          "properties": {
+            "enemies_alive": {
+              "format": "uint8",
+              "maximum": 255,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": {
+              "const": "ninja_defuse",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "enemies_alive"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "Cs2Side": {
+      "description": "Counter-Strike side.",
+      "enum": [
+        "t",
+        "ct"
+      ],
+      "type": "string"
+    },
+    "DeviceStatus": {
+      "enum": [
+        "pending",
+        "approved",
+        "revoked"
+      ],
+      "type": "string"
+    },
+    "DeviceView": {
+      "description": "A paired or pending LPC agent device (admin view).",
+      "properties": {
+        "agent_error": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "agent_version": {
+          "description": "The version from the agent's latest status, else the one it paired with.",
+          "type": "string"
+        },
+        "connected": {
+          "type": "boolean"
+        },
+        "encoder": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "hostname": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "last_seen_ms": {
+          "description": "Last message from the agent; kept after it disconnects (until the controller restarts).",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "player": {
+          "type": "string"
+        },
+        "recording": {
+          "description": "From the agent's latest status (connected agents only).",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "recording_off_by_player": {
+          "default": false,
+          "description": "The player turned recording off (brief §3f decision 5).",
+          "type": "boolean"
+        },
+        "status": {
+          "$ref": "#/$defs/DeviceStatus"
+        }
+      },
+      "required": [
+        "id",
+        "player",
+        "hostname",
+        "status",
+        "agent_version",
+        "connected"
+      ],
+      "type": "object"
+    },
+    "Event": {
+      "description": "The event envelope (DESIGN §2.1).",
+      "properties": {
+        "id": {
+          "description": "UUID (v7), set by the reporter; replays reuse it.",
+          "format": "uuid",
+          "type": "string"
+        },
+        "match": {
+          "description": "1-based match number; `None` = slot level.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "participants": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Participant"
+          },
+          "type": "array"
+        },
+        "payload": {
+          "$ref": "#/$defs/Payload"
+        },
+        "round": {
+          "description": "1-based round number.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "secret": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Secret"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Hidden until then."
+        },
+        "seq": {
+          "description": "Log position; set by the controller, ignored on input.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "slot": {
+          "type": "string"
+        },
+        "source": {
+          "description": "Reporting connector id; set by the controller, ignored on input.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tags": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "team": {
+          "description": "Team the event is about (team-level events).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "ts": {
+          "description": "When it happened: Unix epoch milliseconds UTC.",
+          "format": "int64",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "ts",
+        "slot",
+        "payload"
+      ],
+      "type": "object"
+    },
+    "GameOp": {
+      "description": "`POST /api/admin/slots/{slot}/op`: change the running game (slot must be live). Numbers are\n1-based; `None` = the current one, else the last one.",
+      "oneOf": [
+        {
+          "description": "Void that round and everything after it in its match, then play on from its start.",
+          "properties": {
+            "match_no": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "op": {
+              "const": "replay_round",
+              "type": "string"
+            },
+            "round_no": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "op"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Void that match (map) and play it again.",
+          "properties": {
+            "match_no": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "op": {
+              "const": "replay_match",
+              "type": "string"
+            }
+          },
+          "required": [
+            "op"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "After the decision: the result is open again, one more win is needed (Bo5 -> Bo7).",
+          "properties": {
+            "op": {
+              "const": "extend",
+              "type": "string"
+            }
+          },
+          "required": [
+            "op"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "After the decision: keep playing for stats, records and clips; the result stays.",
+          "properties": {
+            "op": {
+              "const": "play_on",
+              "type": "string"
+            }
+          },
+          "required": [
+            "op"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Drop the running map without a result and play the next one; it moves to the end.",
+          "properties": {
+            "op": {
+              "const": "skip_map",
+              "type": "string"
+            }
+          },
+          "required": [
+            "op"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Map (id from `ConnectorStatus.maps`) to play after the current one.",
+          "properties": {
+            "map": {
+              "type": "string"
+            },
+            "op": {
+              "const": "pick_map",
+              "type": "string"
+            }
+          },
+          "required": [
+            "op",
+            "map"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Round wins needed per map, from now on.",
+          "properties": {
+            "op": {
+              "const": "set_points_limit",
+              "type": "string"
+            },
+            "points": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "op",
+            "points"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Pause the game (as soon as the game allows it, e.g. in the next freeze time).",
+          "properties": {
+            "op": {
+              "const": "pause",
+              "type": "string"
+            }
+          },
+          "required": [
+            "op"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Go on after a pause; start the map now if it waits for players.",
+          "properties": {
+            "op": {
+              "const": "resume",
+              "type": "string"
+            }
+          },
+          "required": [
+            "op"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Synchronised start: a countdown on the screen (default 10 s). A connector that lists it\nstarts the next round at GO; for the other games the players start on GO.",
+          "properties": {
+            "op": {
+              "const": "countdown",
+              "type": "string"
+            },
+            "seconds": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "text": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "op"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "GameOpKind": {
+      "description": "The [`GameOp`]s a connector can carry out in the game.",
+      "enum": [
+        "replay_round",
+        "replay_match",
+        "extend",
+        "play_on",
+        "skip_map",
+        "pick_map",
+        "set_points_limit",
+        "pause",
+        "resume",
+        "countdown"
+      ],
+      "type": "string"
+    },
+    "IdentityKind": {
+      "enum": [
+        "steam64",
+        "minecraft_uuid",
+        "tm_login",
+        "riot_id"
+      ],
+      "type": "string"
+    },
+    "IdentityRequest": {
+      "description": "`POST /api/admin/players/{player}/identity`: link a game account to a roster player. It\noverrides the roster file and is taken away from whoever had it before. Connectors get the new\nroster at once.",
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/IdentityKind"
+        },
+        "value": {
+          "description": "`None` = back to the roster file.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "type": "object"
+    },
+    "IdentityView": {
+      "description": "A game account the admin linked to a roster player.",
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/IdentityKind"
+        },
+        "player": {
+          "type": "string"
+        },
+        "value": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "player",
+        "kind",
+        "value"
+      ],
+      "type": "object"
+    },
+    "JoinInfo": {
+      "properties": {
+        "address": {
+          "description": "e.g. \"lanserver.lan:2350\" or a lobby code.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "note": {
+          "description": "Free text instructions (\"Local tab → LAN Party\").",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "password": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "LifecycleRequest": {
+      "description": "`POST /api/admin/slots/{slot}/lifecycle`: move a slot to a state. The controller forwards it\nto the slot's connector and logs a `core.lifecycle` event. `Done` advances the schedule.",
+      "properties": {
+        "status": {
+          "$ref": "#/$defs/SlotStatus"
+        }
+      },
+      "required": [
+        "status"
+      ],
+      "type": "object"
+    },
+    "LifecycleState": {
+      "description": "Slot state, see the slot lifecycle in DESIGN.",
+      "oneOf": [
+        {
+          "enum": [
+            "prepare",
+            "warmup",
+            "live",
+            "ended",
+            "review"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "done",
+          "description": "The admin advanced past review; the schedule moves on.",
+          "type": "string"
+        }
+      ]
+    },
+    "LoginRequest": {
+      "description": "`POST /api/admin/login`",
+      "properties": {
+        "password": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "password"
+      ],
+      "type": "object"
+    },
+    "LolEvent": {
+      "description": "LoL events.",
+      "oneOf": [
+        {
+          "description": "Game begins. `blue_team` = team id on the blue side (sides swap every game).",
+          "properties": {
+            "blue_team": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "game_mode": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": {
+              "const": "game_start",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Game over (winner via LCU).",
+          "properties": {
+            "duration_ms": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": {
+              "const": "game_end",
+              "type": "string"
+            },
+            "winner_side": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/LolSide"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "duration_ms"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Roles: `actor` = killer, `victim`, `assister`.",
+          "properties": {
+            "game_time_ms": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "riot_event_id": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "type": {
+              "const": "champion_kill",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "game_time_ms"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Roles: `actor`. `streak` 2 to 5. `first_kill_at` = epoch ms of the first kill of the\nstreak (lets the pentakill clip start exactly there).",
+          "properties": {
+            "first_kill_at": {
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "riot_event_id": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "streak": {
+              "format": "uint8",
+              "maximum": 255,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": {
+              "const": "multikill",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "streak"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Envelope `team` = the team that scored the ace. Connector convention: roles `actor` =\nthe killer of the last kill (the clip rule records the actor).",
+          "properties": {
+            "riot_event_id": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "type": {
+              "const": "ace",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Roles: `actor`, `victim`.",
+          "properties": {
+            "riot_event_id": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "type": {
+              "const": "first_blood",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Roles: `actor` = killer, `assister`.",
+          "properties": {
+            "dragon_type": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "riot_event_id": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "stolen": {
+              "type": "boolean"
+            },
+            "type": {
+              "const": "dragon_kill",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "stolen"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "riot_event_id": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "stolen": {
+              "type": "boolean"
+            },
+            "type": {
+              "const": "baron_kill",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "stolen"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "riot_event_id": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "stolen": {
+              "type": "boolean"
+            },
+            "type": {
+              "const": "herald_kill",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "stolen"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Other objectives (grubs, Atakhan, ...) when the API reports them.",
+          "properties": {
+            "objective": {
+              "type": "string"
+            },
+            "riot_event_id": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "stolen": {
+              "type": "boolean"
+            },
+            "type": {
+              "const": "objective_kill",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "objective",
+            "stolen"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Roles: `actor` = killer if a champion.",
+          "properties": {
+            "riot_event_id": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "turret": {
+              "type": "string"
+            },
+            "type": {
+              "const": "turret_killed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "turret"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Roles: `actor` = killer if a champion.",
+          "properties": {
+            "inhibitor": {
+              "type": "string"
+            },
+            "riot_event_id": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "type": {
+              "const": "inhib_killed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "inhibitor"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "`allgamedata` snapshot every 10 s.",
+          "properties": {
+            "blue": {
+              "$ref": "#/$defs/LolSideStats"
+            },
+            "game_time_ms": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "red": {
+              "$ref": "#/$defs/LolSideStats"
+            },
+            "type": {
+              "const": "game_snapshot",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "game_time_ms",
+            "blue",
+            "red"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Derived: objective killed by the team that did not start it. Roles: `actor`.",
+          "properties": {
+            "objective": {
+              "type": "string"
+            },
+            "type": {
+              "const": "objective_steal",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "objective"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Derived: kill on a >= 3-kill streak. Roles: `actor`, `victim` = the streaker.",
+          "properties": {
+            "killstreak": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": {
+              "const": "shutdown",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "killstreak"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "End-of-game numbers of one player (LCU end-of-game block), one event per player and\ngame. Roles: `actor`. Fields are `None` where the block does not have them.",
+          "properties": {
+            "cs": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "damage_to_champions": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "game_duration_ms": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "gold": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "type": {
+              "const": "player_stats",
+              "type": "string"
+            },
+            "vision_score": {
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "game_duration_ms"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Derived: team behind by >= X kills wins a fight with >= 3 kills in 15 s; envelope\n`team` = the comeback team.",
+          "properties": {
+            "fight_kills": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "kills_behind": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": {
+              "const": "comeback",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "kills_behind",
+            "fight_kills"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "LolSide": {
+      "description": "Map side.",
+      "enum": [
+        "blue",
+        "red"
+      ],
+      "type": "string"
+    },
+    "LolSideStats": {
+      "description": "Per-side numbers from an `allgamedata` snapshot.",
+      "properties": {
+        "barons": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "dragons": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "gold": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "kills": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "towers": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "kills",
+        "towers",
+        "dragons",
+        "barons"
+      ],
+      "type": "object"
+    },
+    "ManhuntEvent": {
+      "description": "Manhunt events. Roles `runner` and `hunter` are set on every event that has them.",
+      "oneOf": [
+        {
+          "description": "Round begins: runner and hunters teleported. Roles: `runner`, `hunter`.",
+          "properties": {
+            "head_start_ms": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "round_length_ms": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "spawn": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Position"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": {
+              "const": "round_start",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "head_start_ms",
+            "round_length_ms"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Head start over, hunters released. Roles: `runner`.",
+          "properties": {
+            "type": {
+              "const": "headstart_end",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Round over. Roles: `runner`.",
+          "properties": {
+            "result": {
+              "$ref": "#/$defs/ManhuntResult"
+            },
+            "survival_time_ms": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": {
+              "const": "round_end",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "result",
+            "survival_time_ms"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Runner took damage (use with `secret`). Roles: `runner`, `actor` = attacking\nplayer if any.",
+          "properties": {
+            "amount": {
+              "format": "double",
+              "type": "number"
+            },
+            "cause": {
+              "type": "string"
+            },
+            "health_after": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": {
+              "const": "runner_damage",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "cause",
+            "amount",
+            "health_after"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Roles: `runner`, `actor` = killer if a player.",
+          "properties": {
+            "cause": {
+              "type": "string"
+            },
+            "survival_time_ms": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": {
+              "const": "runner_death",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "cause",
+            "survival_time_ms"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Roles: `hunter` = the dead hunter, `actor` = killer if a player (e.g. the runner).",
+          "properties": {
+            "cause": {
+              "type": "string"
+            },
+            "type": {
+              "const": "hunter_death",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "cause"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Periodic runner position for the review map (use with `secret`). Roles: `runner`.",
+          "properties": {
+            "pos": {
+              "$ref": "#/$defs/Position"
+            },
+            "type": {
+              "const": "runner_position",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "pos"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Derived: runner survived with at most 2 hearts (4 hp). Roles: `runner`.",
+          "properties": {
+            "lowest_health": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": {
+              "const": "close_call",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "lowest_health"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Derived: first hit on the runner in the round. Roles: `runner`, `actor` = hunter.",
+          "properties": {
+            "cause": {
+              "type": "string"
+            },
+            "type": {
+              "const": "first_blood",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "cause"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Derived: the runner killed a hunter. Roles: `runner`, `victim` = hunter.",
+          "properties": {
+            "type": {
+              "const": "runner_kill",
+              "type": "string"
+            },
+            "weapon": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Derived: death by environment. Roles: `victim` (runner or hunter).",
+          "properties": {
+            "cause": {
+              "type": "string"
+            },
+            "type": {
+              "const": "silly_death",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "cause"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "ManhuntResult": {
+      "description": "How a round ended.",
+      "enum": [
+        "runner_survived",
+        "runner_died"
+      ],
+      "type": "string"
+    },
+    "MapChoice": {
+      "description": "A map the admin can pick.",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ],
+      "type": "object"
+    },
+    "MatchResultView": {
+      "properties": {
+        "match_no": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "winner_team": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "match_no"
+      ],
+      "type": "object"
+    },
+    "MeView": {
+      "description": "`GET /api/me` (player session or device token): who this is.",
+      "properties": {
+        "device": {
+          "description": "The PC (device) the session belongs to; revoking it ends the session.",
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "player": {
+          "type": "string"
+        },
+        "team": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "player",
+        "name",
+        "device"
+      ],
+      "type": "object"
+    },
+    "MeetingReason": {
+      "description": "Why a meeting was called.",
+      "enum": [
+        "button",
+        "body"
+      ],
+      "type": "string"
+    },
+    "NoticeView": {
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "ts": {
+          "format": "int64",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "text",
+        "ts"
+      ],
+      "type": "object"
+    },
+    "PairLinkChoice": {
+      "description": "`POST /api/pair-link/{key}`: the player picks their name on the page.",
+      "properties": {
+        "player": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "player"
+      ],
+      "type": "object"
+    },
+    "PairLinkView": {
+      "description": "`GET /api/pair-link/{key}` (the pairing page; the key is the secret).",
+      "properties": {
+        "device_status": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DeviceStatus"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Once the agent has asked to pair with the picked name."
+        },
+        "expires_at": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "hostname": {
+          "type": "string"
+        },
+        "player": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "hostname",
+        "expires_at"
+      ],
+      "type": "object"
+    },
+    "Participant": {
+      "description": "A player involved in an event, with the role they played in it.",
+      "properties": {
+        "player": {
+          "type": "string"
+        },
+        "role": {
+          "description": "A role string, see [`roles`].",
+          "type": "string"
+        },
+        "team": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "player",
+        "role"
+      ],
+      "type": "object"
+    },
+    "PartyView": {
+      "properties": {
+        "end_ms": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "start_ms": {
+          "format": "int64",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "name",
+        "start_ms",
+        "end_ms"
+      ],
+      "type": "object"
+    },
+    "Payload": {
+      "description": "Event payload. JSON: `{\"game\":\"cs2\",\"type\":\"kill\", ...fields}`.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/CoreEvent",
+          "properties": {
+            "game": {
+              "const": "core",
+              "type": "string"
+            }
+          },
+          "required": [
+            "game"
+          ],
+          "type": "object"
+        },
+        {
+          "$ref": "#/$defs/Cs2Event",
+          "properties": {
+            "game": {
+              "const": "cs2",
+              "type": "string"
+            }
+          },
+          "required": [
+            "game"
+          ],
+          "type": "object"
+        },
+        {
+          "$ref": "#/$defs/TrackmaniaEvent",
+          "properties": {
+            "game": {
+              "const": "trackmania",
+              "type": "string"
+            }
+          },
+          "required": [
+            "game"
+          ],
+          "type": "object"
+        },
+        {
+          "$ref": "#/$defs/ManhuntEvent",
+          "properties": {
+            "game": {
+              "const": "manhunt",
+              "type": "string"
+            }
+          },
+          "required": [
+            "game"
+          ],
+          "type": "object"
+        },
+        {
+          "$ref": "#/$defs/AmongUsEvent",
+          "properties": {
+            "game": {
+              "const": "among_us",
+              "type": "string"
+            }
+          },
+          "required": [
+            "game"
+          ],
+          "type": "object"
+        },
+        {
+          "$ref": "#/$defs/TabgEvent",
+          "properties": {
+            "game": {
+              "const": "tabg",
+              "type": "string"
+            }
+          },
+          "required": [
+            "game"
+          ],
+          "type": "object"
+        },
+        {
+          "$ref": "#/$defs/PeakEvent",
+          "properties": {
+            "game": {
+              "const": "peak",
+              "type": "string"
+            }
+          },
+          "required": [
+            "game"
+          ],
+          "type": "object"
+        },
+        {
+          "$ref": "#/$defs/ChainedEvent",
+          "properties": {
+            "game": {
+              "const": "chained",
+              "type": "string"
+            }
+          },
+          "required": [
+            "game"
+          ],
+          "type": "object"
+        },
+        {
+          "$ref": "#/$defs/LolEvent",
+          "properties": {
+            "game": {
+              "const": "lol",
+              "type": "string"
+            }
+          },
+          "required": [
+            "game"
+          ],
+          "type": "object"
+        },
+        {
+          "$ref": "#/$defs/ConEvent",
+          "properties": {
+            "game": {
+              "const": "con",
+              "type": "string"
+            }
+          },
+          "required": [
+            "game"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "PeakEvent": {
+      "description": "PEAK events.",
+      "oneOf": [
+        {
+          "description": "Run begins (the mod's start time is the event `ts`).",
+          "properties": {
+            "time_limit_ms": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "type": {
+              "const": "run_start",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Run over. `max_height_m` = team height (highest any member reached). Connector\nconvention: the team's players are listed as role `member`; on `summit` the climber\nwho reached it is role `actor`.",
+          "properties": {
+            "duration_ms": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "max_height_m": {
+              "format": "double",
+              "type": "number"
+            },
+            "reason": {
+              "$ref": "#/$defs/PeakRunEnd"
+            },
+            "type": {
+              "const": "run_end",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "reason",
+            "max_height_m",
+            "duration_ms"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Every 5 s per player. Roles: `actor`.",
+          "properties": {
+            "height_m": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": {
+              "const": "height",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "height_m"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Roles: `actor` = first player of the team to enter.",
+          "properties": {
+            "biome": {
+              "type": "string"
+            },
+            "type": {
+              "const": "biome_reached",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "biome"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Roles: `actor`.",
+          "properties": {
+            "campfire": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "height_m": {
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "type": {
+              "const": "campfire_reached",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Roles: `actor`.",
+          "properties": {
+            "height_lost_m": {
+              "format": "double",
+              "type": "number"
+            },
+            "survived": {
+              "type": "boolean"
+            },
+            "type": {
+              "const": "fall",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "height_lost_m",
+            "survived"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Roles: `victim`.",
+          "properties": {
+            "cause": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "height_m": {
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "type": {
+              "const": "death",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Roles: `actor` = reviver, `target`.",
+          "properties": {
+            "type": {
+              "const": "revive",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Derived: team record improved by >= 50 m. Roles: `actor` = climber.",
+          "properties": {
+            "height_m": {
+              "format": "double",
+              "type": "number"
+            },
+            "previous_record_m": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": {
+              "const": "new_team_record",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "height_m",
+            "previous_record_m"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Derived: Roles: `actor`.",
+          "properties": {
+            "height_lost_m": {
+              "format": "double",
+              "type": "number"
+            },
+            "survived": {
+              "type": "boolean"
+            },
+            "type": {
+              "const": "big_fall",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "height_lost_m",
+            "survived"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Derived: the lead flipped; envelope `team` = new leader.",
+          "properties": {
+            "margin_m": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": {
+              "const": "lead_change",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "margin_m"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "PeakRunEnd": {
+      "description": "Why a run ended.",
+      "enum": [
+        "time",
+        "summit",
+        "wipe"
+      ],
+      "type": "string"
+    },
+    "PhoneLink": {
+      "description": "`POST /api/agent/phone-link` (device token): a one-time code that logs the player's phone in\nas that player. The agent's page shows `url` as a QR code.",
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "expires_at": {
+          "description": "Epoch ms; the code works once, until then.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "url": {
+          "description": "`http://<the address the agent used>/me#c=<code>`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "url",
+        "expires_at"
+      ],
+      "type": "object"
+    },
+    "PhoneLoginRequest": {
+      "description": "`POST /api/me/login`: exchange a phone-link code for a player session token.",
+      "properties": {
+        "code": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code"
+      ],
+      "type": "object"
+    },
+    "PlayAgainRequest": {
+      "description": "`POST /api/admin/slots/{slot}/again`: put another run of this slot right after it in the\nschedule. `points` 0 = for fun.",
+      "properties": {
+        "points": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "points"
+      ],
+      "type": "object"
+    },
+    "PlayerNameView": {
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ],
+      "type": "object"
+    },
+    "Position": {
+      "description": "A block position.",
+      "properties": {
+        "dimension": {
+          "type": "string"
+        },
+        "x": {
+          "format": "double",
+          "type": "number"
+        },
+        "y": {
+          "format": "double",
+          "type": "number"
+        },
+        "z": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "x",
+        "y",
+        "z",
+        "dimension"
+      ],
+      "type": "object"
+    },
+    "ProposalView": {
+      "properties": {
+        "detail": true,
+        "event": {
+          "description": "Event id of the `core.result_proposed`.",
+          "type": "string"
+        },
+        "match_no": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "winner_team": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "event",
+        "detail"
+      ],
+      "type": "object"
+    },
+    "Quality": {
+      "description": "Recording quality (brief §3f decision 5): the agent picks, the player may override.",
+      "oneOf": [
+        {
+          "const": "auto",
+          "description": "The agent decides (1080p60, 720p30 if the PC cannot keep up).",
+          "type": "string"
+        },
+        {
+          "const": "high",
+          "description": "1080p, 60 fps.",
+          "type": "string"
+        },
+        {
+          "const": "low",
+          "description": "720p, 30 fps.",
+          "type": "string"
+        },
+        {
+          "const": "off",
+          "description": "No recording on this PC; `/admin` shows \"recording off by player\".",
+          "type": "string"
+        }
+      ]
+    },
+    "ResultScope": {
+      "description": "What a result refers to.",
+      "enum": [
+        "slot",
+        "match"
+      ],
+      "type": "string"
+    },
+    "RosterResponse": {
+      "description": "`GET /api/roster` (no auth): names to pick from at pairing.",
+      "properties": {
+        "teams": {
+          "items": {
+            "$ref": "#/$defs/RosterTeamView"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "teams"
+      ],
+      "type": "object"
+    },
+    "RosterTeamView": {
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "players": {
+          "items": {
+            "$ref": "#/$defs/PlayerNameView"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "players"
+      ],
+      "type": "object"
+    },
+    "ScreenCommand": {
+      "description": "`POST /api/screen` (remote or admin token).",
+      "oneOf": [
+        {
+          "properties": {
+            "cmd": {
+              "const": "view",
+              "type": "string"
+            },
+            "view": {
+              "$ref": "#/$defs/ScreenView"
+            }
+          },
+          "required": [
+            "cmd",
+            "view"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "clip": {
+              "type": "string"
+            },
+            "cmd": {
+              "const": "queue",
+              "type": "string"
+            }
+          },
+          "required": [
+            "cmd",
+            "clip"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "clip": {
+              "type": "string"
+            },
+            "cmd": {
+              "const": "unqueue",
+              "type": "string"
+            }
+          },
+          "required": [
+            "cmd",
+            "clip"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cmd": {
+              "const": "clear_queue",
+              "type": "string"
+            }
+          },
+          "required": [
+            "cmd"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Play a clip now (it is put at the front of the queue), or go on after a pause.",
+          "properties": {
+            "clip": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "cmd": {
+              "const": "play",
+              "type": "string"
+            }
+          },
+          "required": [
+            "cmd"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cmd": {
+              "const": "pause",
+              "type": "string"
+            }
+          },
+          "required": [
+            "cmd"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cmd": {
+              "const": "skip",
+              "type": "string"
+            }
+          },
+          "required": [
+            "cmd"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cmd": {
+              "const": "volume",
+              "type": "string"
+            },
+            "volume": {
+              "format": "uint8",
+              "maximum": 255,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "cmd",
+            "volume"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "ScreenControl": {
+      "description": "Main screen settings from the iPad remote (DESIGN 5.3 \"Screen remote\"). The lifecycle drives\nthe screen: every lifecycle change sets `view` back to `auto`.",
+      "properties": {
+        "changed_ms": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "paused": {
+          "type": "boolean"
+        },
+        "play": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ClipJump"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Play this clip now; `n` grows with every request (the same clip again restarts it)."
+        },
+        "queue": {
+          "description": "Clips to show, in this order (ids); empty = the screen picks (best first).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "skip": {
+          "description": "Grows with every \"skip\": the screen moves to the next clip when it changes.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "view": {
+          "$ref": "#/$defs/ScreenView"
+        },
+        "volume": {
+          "description": "0..=100.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "view",
+        "queue",
+        "paused",
+        "volume",
+        "skip",
+        "changed_ms"
+      ],
+      "type": "object"
+    },
+    "ScreenView": {
+      "description": "What the main screen shows. `auto` = what the slot's lifecycle state calls for.",
+      "oneOf": [
+        {
+          "enum": [
+            "auto",
+            "schedule",
+            "stats",
+            "highlights",
+            "clips"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "live",
+          "description": "The live feed of the current game.",
+          "type": "string"
+        },
+        {
+          "const": "scores",
+          "description": "Team points and results.",
+          "type": "string"
+        }
+      ]
+    },
+    "Secret": {
+      "description": "Until when an event is hidden from screen/remote/me.",
+      "enum": [
+        "round_end",
+        "match_end",
+        "slot_end"
+      ],
+      "type": "string"
+    },
+    "ServerOp": {
+      "oneOf": [
+        {
+          "enum": [
+            "start",
+            "stop",
+            "restart"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "reset",
+          "description": "Reset the game state for the slot (e.g. reload maps, new world) without changing lifecycle.",
+          "type": "string"
+        }
+      ]
+    },
+    "ServerOpRequest": {
+      "description": "`POST /api/admin/connectors/{id}/command`: a server-ops command forwarded to the connector.",
+      "properties": {
+        "op": {
+          "$ref": "#/$defs/ServerOp"
+        }
+      },
+      "required": [
+        "op"
+      ],
+      "type": "object"
+    },
+    "ServerState": {
+      "oneOf": [
+        {
+          "enum": [
+            "stopped",
+            "starting",
+            "running",
+            "failed"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "none",
+          "description": "No server for this game (P2P / client-side games).",
+          "type": "string"
+        }
+      ]
+    },
+    "SlotStatus": {
+      "description": "Status of a schedule slot. `Prepare..Review` mirror the lifecycle; `Pending` = not started,\n`Done` = admin advanced past review.",
+      "enum": [
+        "pending",
+        "prepare",
+        "warmup",
+        "live",
+        "ended",
+        "review",
+        "done"
+      ],
+      "type": "string"
+    },
+    "SlotView": {
+      "properties": {
+        "added_by": {
+          "description": "Event id of the `core.slot_added` of a slot the admin added; voiding it removes the slot\n(only while pending).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "corrections": {
+          "description": "Corrections in effect, newest first; undone with a `void_event` on `event`.",
+          "items": {
+            "$ref": "#/$defs/CorrectionView"
+          },
+          "type": "array"
+        },
+        "countdown": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CountdownView"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Latest countdown of the slot (the screen shows it until a few seconds after GO)."
+        },
+        "decided": {
+          "type": "boolean"
+        },
+        "duration_min": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "ended_ms": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "format": {
+          "type": "string"
+        },
+        "game": {
+          "type": "string"
+        },
+        "hosts": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Host PCs of a mod game (config `hosts`, team id → player id): `/admin` shows them in\nprepare and asks before going on when a host's agent is offline.",
+          "type": "object"
+        },
+        "id": {
+          "type": "string"
+        },
+        "maps": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "match_no": {
+          "description": "Match and round the game is in (or was in last), voided ones left out.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "matches": {
+          "description": "Confirmed results per match (match_no → winner, None = draw).",
+          "items": {
+            "$ref": "#/$defs/MatchResultView"
+          },
+          "type": "array"
+        },
+        "notice": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NoticeView"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Latest note (\"Round 3 is replayed\") for the screen."
+        },
+        "planned_start_ms": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "points": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "proposals": {
+          "description": "Open connector proposals awaiting the admin (admin audience; public sees them too, they\nare not secret, but the UI shows them as \"pending\").",
+          "items": {
+            "$ref": "#/$defs/ProposalView"
+          },
+          "type": "array"
+        },
+        "round_no": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "started_ms": {
+          "description": "Actual times from lifecycle events (live start, ended).",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "status": {
+          "$ref": "#/$defs/SlotStatus"
+        },
+        "title": {
+          "type": "string"
+        },
+        "winner_team": {
+          "description": "Confirmed slot winner; None while open or on a draw (see `decided`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "game",
+        "title",
+        "status",
+        "duration_min",
+        "points",
+        "format",
+        "maps",
+        "matches",
+        "decided",
+        "proposals",
+        "corrections"
+      ],
+      "type": "object"
+    },
+    "StatView": {
+      "description": "One computed stat value. `slot`/`match_no` None = party level.",
+      "properties": {
+        "match_no": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "slot": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "stat": {
+          "type": "string"
+        },
+        "subject": {
+          "type": "string"
+        },
+        "unit": {
+          "default": null,
+          "description": "Display unit from the rule (`count`, `ms`, `s`, `m`, `percent`, `ratio`, `points`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "value": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "stat",
+        "subject",
+        "value"
+      ],
+      "type": "object"
+    },
+    "State": {
+      "description": "Full state for the UIs: `GET /api/state` and the first message on `GET /api/ws`.\nFiltered per audience: the public audience (screen, remote, me) never sees an event or clip\nwhose `secret` condition is not yet met, nor stats/awards derived from such events.",
+      "properties": {
+        "awards": {
+          "items": {
+            "$ref": "#/$defs/AwardView"
+          },
+          "type": "array"
+        },
+        "clips": {
+          "items": {
+            "$ref": "#/$defs/ClipView"
+          },
+          "type": "array"
+        },
+        "config_messages": {
+          "description": "Config warnings/errors of the last reload (admin audience only).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "connectors": {
+          "description": "Connector health (public: name, healthy, join info; admin: also log tail).",
+          "items": {
+            "$ref": "#/$defs/ConnectorView"
+          },
+          "type": "array"
+        },
+        "current_slot": {
+          "description": "The slot being played: live, else furthest along, else the first not-done slot.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "devices": {
+          "description": "Only in the admin audience.",
+          "items": {
+            "$ref": "#/$defs/DeviceView"
+          },
+          "type": "array"
+        },
+        "feed": {
+          "description": "Newest last, at most 50, filtered per audience.",
+          "items": {
+            "$ref": "#/$defs/Event"
+          },
+          "type": "array"
+        },
+        "identities": {
+          "description": "Accounts linked by the admin, on top of the roster file (admin audience only).",
+          "items": {
+            "$ref": "#/$defs/IdentityView"
+          },
+          "type": "array"
+        },
+        "now_ms": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "party": {
+          "$ref": "#/$defs/PartyView"
+        },
+        "screen": {
+          "$ref": "#/$defs/ScreenControl",
+          "default": {
+            "changed_ms": 0,
+            "paused": false,
+            "play": null,
+            "queue": [],
+            "skip": 0,
+            "view": "auto",
+            "volume": 100
+          },
+          "description": "What the iPad remote set for the main screen."
+        },
+        "slots": {
+          "items": {
+            "$ref": "#/$defs/SlotView"
+          },
+          "type": "array"
+        },
+        "stats": {
+          "items": {
+            "$ref": "#/$defs/StatView"
+          },
+          "type": "array"
+        },
+        "teams": {
+          "items": {
+            "$ref": "#/$defs/TeamView"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "party",
+        "teams",
+        "slots",
+        "feed",
+        "stats",
+        "awards",
+        "clips",
+        "connectors",
+        "devices",
+        "identities",
+        "config_messages",
+        "now_ms"
+      ],
+      "type": "object"
+    },
+    "TabgEvent": {
+      "description": "TABG events.",
+      "oneOf": [
+        {
+          "description": "Roles: `actor`, `victim` (downed).",
+          "properties": {
+            "distance_m": {
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "type": {
+              "const": "knockdown",
+              "type": "string"
+            },
+            "weapon": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Roles: `actor`, `victim`.",
+          "properties": {
+            "distance_m": {
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "type": {
+              "const": "kill",
+              "type": "string"
+            },
+            "weapon": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Roles: `actor` = reviver, `target`.",
+          "properties": {
+            "type": {
+              "const": "revive",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Roles: `actor`, `victim`.",
+          "properties": {
+            "damage": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": {
+              "const": "damage",
+              "type": "string"
+            },
+            "weapon": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "damage"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Ring phase begins.",
+          "properties": {
+            "closes_in_ms": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "phase": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "radius_m": {
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "type": {
+              "const": "ring_phase",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "phase"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A player is out. Roles: `victim`. `cause` e.g. kill, ring, fall, vehicle.",
+          "properties": {
+            "cause": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "placement": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "type": {
+              "const": "elimination",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Derived: >= 2 kills within 10 s. Roles: `actor`, `victim` (all).",
+          "properties": {
+            "count": {
+              "format": "uint8",
+              "maximum": 255,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "first_kill_at": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "last_kill_at": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": {
+              "const": "multikill",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "count",
+            "first_kill_at",
+            "last_kill_at"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Derived: a whole squad eliminated; envelope `team` = wiped team.\nRoles: `actor` = last killer, `victim` = squad members.",
+          "properties": {
+            "squad_size": {
+              "format": "uint8",
+              "maximum": 255,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": {
+              "const": "squad_wipe",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "squad_size"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Derived: kill from >= configured distance. Roles: `actor`, `victim`.",
+          "properties": {
+            "distance_m": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": {
+              "const": "long_shot",
+              "type": "string"
+            },
+            "weapon": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "distance_m"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Derived: kill with a listed silly weapon or fall/vehicle death.\nRoles: `victim`, `actor` if any.",
+          "properties": {
+            "cause": {
+              "type": "string"
+            },
+            "type": {
+              "const": "silly_kill",
+              "type": "string"
+            },
+            "weapon": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "cause"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Derived: last survivor of a squad wins against >= 2. Roles: `actor`.",
+          "properties": {
+            "opponents": {
+              "format": "uint8",
+              "maximum": 255,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": {
+              "const": "clutch",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "opponents"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "TeamView": {
+      "properties": {
+        "color": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "players": {
+          "items": {
+            "$ref": "#/$defs/PlayerNameView"
+          },
+          "type": "array"
+        },
+        "points": {
+          "description": "Party points (sum of confirmed slot wins × slot points).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "color",
+        "points",
+        "players"
+      ],
+      "type": "object"
+    },
+    "TokenResponse": {
+      "description": "Bearer token for later admin calls (also valid as `?token=` on the WebSocket).",
+      "properties": {
+        "token": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "token"
+      ],
+      "type": "object"
+    },
+    "TrackmaniaEvent": {
+      "description": "Trackmania events. Each map is its own match; match boundaries are core events.",
+      "oneOf": [
+        {
+          "description": "Round start on a map.",
+          "properties": {
+            "map": {
+              "type": "string"
+            },
+            "type": {
+              "const": "round_start",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "map"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Round end. `team_points` by team id, cumulative for the map.",
+          "properties": {
+            "map": {
+              "type": "string"
+            },
+            "team_points": {
+              "additionalProperties": {
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "type": "object"
+            },
+            "type": {
+              "const": "round_end",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "map",
+            "team_points"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Roles: `actor`.",
+          "properties": {
+            "cp_index": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "race_time_ms": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": {
+              "const": "checkpoint",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "cp_index",
+            "race_time_ms"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Roles: `actor`. `run_started_at` allows whole-run clips.",
+          "properties": {
+            "map": {
+              "type": "string"
+            },
+            "position": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "race_time_ms": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "run_started_at": {
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "type": {
+              "const": "finish",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "map",
+            "race_time_ms"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Roles: `actor`.",
+          "properties": {
+            "cp_index": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "race_time_ms": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "type": {
+              "const": "respawn",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Roles: `actor`.",
+          "properties": {
+            "cp_index": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "race_time_ms": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "type": {
+              "const": "give_up",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "End of a map. `team_scores` by team id.",
+          "properties": {
+            "map": {
+              "type": "string"
+            },
+            "team_scores": {
+              "additionalProperties": {
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "type": "object"
+            },
+            "type": {
+              "const": "map_end",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "map",
+            "team_scores"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Derived: party-best time of a player on the map. Roles: `actor`.\n`rank_on_map` is the position among the party's best times (top-3 clip rule);\n1 = new map record (a tie ranks behind whoever set the time first).",
+          "properties": {
+            "map": {
+              "type": "string"
+            },
+            "previous_best_ms": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "race_time_ms": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "rank_on_map": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "run_started_at": {
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "type": {
+              "const": "personal_best",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "map",
+            "race_time_ms"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Derived: new party record on the map. Roles: `actor`.",
+          "properties": {
+            "map": {
+              "type": "string"
+            },
+            "previous_record_ms": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "race_time_ms": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "run_started_at": {
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "type": {
+              "const": "map_record",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "map",
+            "race_time_ms"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Derived: two finishes at most 50 ms apart. Roles: `winner` = faster,\n`target` = slower.",
+          "properties": {
+            "gap_ms": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "map": {
+              "type": "string"
+            },
+            "race_time_ms": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": {
+              "const": "photo_finish",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "map",
+            "gap_ms",
+            "race_time_ms"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Derived: best checkpoint split of the party. Roles: `actor`.",
+          "properties": {
+            "cp_index": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "map": {
+              "type": "string"
+            },
+            "previous_best_ms": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "race_time_ms": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": {
+              "const": "split_lead",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "map",
+            "cp_index",
+            "race_time_ms"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Derived: >= 5 respawns in one run. Roles: `actor`.",
+          "properties": {
+            "map": {
+              "type": "string"
+            },
+            "respawns": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "run_started_at": {
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "type": {
+              "const": "respawn_spree",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "map",
+            "respawns"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "UiMessage": {
+      "description": "Server → UI messages on `GET /api/ws` (`?token=` admin/remote token optional; none = public).",
+      "oneOf": [
+        {
+          "description": "Full state: first message after connect and after every change (debounced ~100 ms).",
+          "properties": {
+            "state": {
+              "$ref": "#/$defs/State"
+            },
+            "type": {
+              "const": "state",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "state"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A newly visible event (for animations / kill feed), in log order.",
+          "properties": {
+            "event": {
+              "$ref": "#/$defs/Event"
+            },
+            "type": {
+              "const": "event",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "event"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "UnknownPlayer": {
+      "description": "A game account that belongs to nobody in the roster yet.",
+      "properties": {
+        "id": {
+          "description": "The account id (`Player.steam64`, `Player.tm_login`, ...).",
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/IdentityKind"
+        },
+        "name": {
+          "description": "Name in the game.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "id",
+        "name"
+      ],
+      "type": "object"
+    },
+    "VentAction": {
+      "description": "Vent action.",
+      "enum": [
+        "enter",
+        "exit"
+      ],
+      "type": "string"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "Root of the UI schema: lists every type the web app uses, so that TypeScript generation\n(`web`, `npm run gen:types`) emits all of them. Never sent over the wire itself.",
+  "properties": {
+    "agent_settings": {
+      "$ref": "#/$defs/AgentSettings"
+    },
+    "clip": {
+      "$ref": "#/$defs/ClipView"
+    },
+    "confirm": {
+      "$ref": "#/$defs/ConfirmRequest"
+    },
+    "correction": {
+      "$ref": "#/$defs/CorrectionRequest"
+    },
+    "device": {
+      "$ref": "#/$defs/DeviceView"
+    },
+    "error": {
+      "$ref": "#/$defs/ApiError"
+    },
+    "event": {
+      "$ref": "#/$defs/Event"
+    },
+    "game_op": {
+      "$ref": "#/$defs/GameOp"
+    },
+    "identity": {
+      "$ref": "#/$defs/IdentityRequest"
+    },
+    "lifecycle": {
+      "$ref": "#/$defs/LifecycleRequest"
+    },
+    "login": {
+      "$ref": "#/$defs/LoginRequest"
+    },
+    "me": {
+      "$ref": "#/$defs/MeView"
+    },
+    "message": {
+      "$ref": "#/$defs/UiMessage"
+    },
+    "pair_link_choice": {
+      "$ref": "#/$defs/PairLinkChoice"
+    },
+    "pair_link_view": {
+      "$ref": "#/$defs/PairLinkView"
+    },
+    "phone_link": {
+      "$ref": "#/$defs/PhoneLink"
+    },
+    "phone_login": {
+      "$ref": "#/$defs/PhoneLoginRequest"
+    },
+    "play_again": {
+      "$ref": "#/$defs/PlayAgainRequest"
+    },
+    "roster": {
+      "$ref": "#/$defs/RosterResponse"
+    },
+    "screen": {
+      "$ref": "#/$defs/ScreenCommand"
+    },
+    "server_op": {
+      "$ref": "#/$defs/ServerOpRequest"
+    },
+    "state": {
+      "$ref": "#/$defs/State"
+    },
+    "token": {
+      "$ref": "#/$defs/TokenResponse"
+    }
+  },
+  "required": [
+    "message",
+    "state",
+    "error",
+    "login",
+    "token",
+    "lifecycle",
+    "confirm",
+    "server_op",
+    "game_op",
+    "identity",
+    "play_again",
+    "correction",
+    "screen",
+    "me",
+    "phone_link",
+    "phone_login",
+    "pair_link_view",
+    "pair_link_choice",
+    "agent_settings",
+    "roster",
+    "device",
+    "clip",
+    "event"
+  ],
+  "title": "UiTypes",
+  "type": "object"
+}

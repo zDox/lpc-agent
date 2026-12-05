@@ -24,3 +24,15 @@ The autostart also ends by itself after the party.
 ## Updates
 At the party the agent updates itself from the party server between games.
 Every update is signed; the agent installs only versions signed with the organiser's key and goes back to the old one if a new version fails.
+
+## Source and build
+The agent's source is in this repo (MIT licence): `crates/lp-agent` (the agent), `crates/lp-api` and
+`crates/lp-proto` (the messages it exchanges with the party server), `agent/ffmpeg` (the small ffmpeg
+build it carries for screen capture and encoding). The party server itself is not public.
+
+Build on Linux with Docker (no Windows needed):
+1. `agent/ffmpeg/build-ffmpeg.sh` builds `~/.cache/lan-party/ffmpeg/ffmpeg.exe`.
+2. `crates/lp-agent/build-windows.sh` cross-compiles `~/.cache/lan-party/agent/lpc-agent.exe` with ffmpeg inside.
+
+Tests: `cargo test --workspace` (Linux; the Windows parts are checked with `build-windows.sh clippy`).
+A self-built exe works; it only installs updates signed with the key in `crates/lp-agent/update-key.pub` (put your own public key there and sign with `release.sh`).
