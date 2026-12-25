@@ -75,6 +75,11 @@ impl Controller {
         format!("{}{}", self.base, path)
     }
 
+    /// The public state (what the player page shows).
+    pub fn state(&self) -> Result<lp_api::State, CallError> {
+        decode(&finish(self.agent.get(&self.url("/api/state")).call())?)
+    }
+
     pub fn health(&self) -> bool {
         finish(self.agent.get(&self.url("/api/health")).call()).is_ok()
     }
@@ -99,12 +104,14 @@ impl Controller {
             hostname: hostname.to_string(),
         })
         .map_err(|e| CallError::Decode(e.to_string()))?;
-        decode(&finish(
+        let mut link: PairLink = decode(&finish(
             self.agent
                 .post(&self.url("/api/agent/pair-link"))
                 .header("Content-Type", "application/json")
                 .send(body),
-        )?)
+        )?)?;
+        link.url = self.page_link("/pair#k=", &link.key)?;
+        Ok(link)
     }
 
     pub fn pair_link_poll(&self, key: &str) -> Result<PairLinkState, CallError> {
@@ -117,12 +124,27 @@ impl Controller {
 
     /// One-time link that logs the browser in as this PC's player (tray "Open my page").
     pub fn phone_link(&self, token: &str) -> Result<PhoneLink, CallError> {
-        decode(&finish(
+        let mut link: PhoneLink = decode(&finish(
             self.agent
                 .post(&self.url("/api/agent/phone-link"))
                 .header("Authorization", &format!("Bearer {token}"))
                 .send(""),
-        )?)
+        )?)?;
+        link.url = self.page_link("/me#c=", &link.code)?;
+        Ok(link)
+    }
+
+    /// `<base><path><secret>`, built here: the agent opens it in the browser, so the answer's own
+    /// `url` is ignored. A host posing as the controller can then at most show a page of itself,
+    /// never make the shell start something.
+    fn page_link(&self, path: &str, secret: &str) -> Result<String, CallError> {
+        if valid_secret(secret) {
+            Ok(format!("{}{path}{secret}", self.base))
+        } else {
+            Err(CallError::Decode(
+                "link code with unexpected characters".into(),
+            ))
+        }
     }
 
     pub fn pair_poll(&self, device: &str) -> Result<PairResponse, CallError> {
@@ -145,6 +167,16 @@ impl Controller {
             .header("Authorization", &format!("Bearer {token}"))
             .header("Content-Type", "video/mp4");
         decode(&finish(req.send(&mp4[..]))?)
+    }
+
+    /// The clip's thumbnail (JPEG, at most 512 KiB). 204 on success.
+    pub fn upload_thumb(&self, token: &str, clip: &str, jpeg: &[u8]) -> Result<(), CallError> {
+        let req = self
+            .agent
+            .post(&self.url(&format!("/api/agent/clips/{clip}/thumb")))
+            .header("Authorization", &format!("Bearer {token}"))
+            .header("Content-Type", "image/jpeg");
+        finish(req.send(jpeg)).map(|_| ())
     }
 
     pub fn release(&self) -> Result<AgentRelease, CallError> {
@@ -193,13 +225,22 @@ impl Controller {
     }
 }
 
-/// First candidate for which `probe` succeeds. `preferred` (last known good) is tried first.
+/// Pairing keys and phone codes are URL-safe base64 (the controller's `generate_token`).
+pub fn valid_secret(s: &str) -> bool {
+    (1..=128).contains(&s.len())
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+/// First candidate for which `probe` succeeds. `preferred` (last known good) is tried first, but
+/// only while it is still one of the configured addresses.
 pub fn discover(
     candidates: &[String],
     preferred: Option<&str>,
     probe: impl Fn(&str) -> bool,
 ) -> Option<String> {
     preferred
+        .filter(|p| candidates.iter().any(|c| c == p))
         .into_iter()
         .chain(candidates.iter().map(String::as_str))
         .find(|u| probe(u))
@@ -230,6 +271,19 @@ mod tests {
             Some("http://c".into())
         );
         assert_eq!(discover(&c, None, |_| false), None);
+        // a stale "last known good" that is no longer configured is never tried
+        assert_eq!(
+            discover(&c, Some("http://zz"), |_| true),
+            Some("http://a".into())
+        );
+    }
+
+    #[test]
+    fn link_secrets() {
+        assert!(valid_secret("Ab9-_x"));
+        for bad in ["", "a b", "a/b", "a#b", "a?b", "a\\b", &"a".repeat(129)] {
+            assert!(!valid_secret(bad), "{bad}");
+        }
     }
 
     #[test]
@@ -303,7 +357,7 @@ mod tests {
             (
                 "POST /api/agent/pair-link",
                 200,
-                r#"{"key":"k","url":"http://x/pair#k=k","expires_at":1}"#.into(),
+                r#"{"key":"k","url":"C:\\Windows\\System32\\cmd.exe","expires_at":1}"#.into(),
             ),
             (
                 "GET /api/agent/pair-link/k",
@@ -311,6 +365,7 @@ mod tests {
                 r#"{"player":"p01"}"#.into(),
             ),
             ("POST /api/agent/clips/c1", 200, clip.into()),
+            ("POST /api/agent/clips/c1/thumb", 204, String::new()),
             (
                 "POST /api/agent/clips/c2",
                 404,
@@ -320,7 +375,8 @@ mod tests {
         let c = Controller::new(&base);
         assert!(c.health());
         assert_eq!(c.time().unwrap(), 1234);
-        assert_eq!(c.pair_link("PC").unwrap().url, "http://x/pair#k=k");
+        // the answer's url is ignored: the link is built from the address the agent talks to
+        assert_eq!(c.pair_link("PC").unwrap().url, format!("{base}/pair#k=k"));
         assert_eq!(
             c.pair_link_poll("k").unwrap().player.as_deref(),
             Some("p01")
@@ -331,8 +387,15 @@ mod tests {
             e.is_permanent() && e.to_string().contains("not yours"),
             "{e}"
         );
+        c.upload_thumb("tok", "c1", &[0xFF, 0xD8, 0xFF, 0xD9])
+            .unwrap();
         let seen = h.join().unwrap();
         assert!(seen[3].contains("auth=false"), "{seen:?}"); // pairing: no token yet
         assert!(seen[4].contains("auth=true"), "{seen:?}");
+        assert!(
+            seen[6].starts_with("POST /api/agent/clips/c1/thumb"),
+            "{seen:?}"
+        );
+        assert!(seen[6].contains("auth=true"), "{seen:?}");
     }
 }

@@ -12,6 +12,8 @@ pub enum PeakRunEnd {
     Time,
     Summit,
     Wipe,
+    /// The game ended the run in another way (neither summit nor wipe).
+    Ended,
 }
 
 events! {

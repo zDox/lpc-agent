@@ -5,7 +5,7 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 out="${HOME}/.cache/lan-party/ffmpeg"
 mkdir -p "$out"
-# Host Docker build DNS is broken on this laptop → --network host (SUMMARY).
+# Host Docker build DNS is broken on this laptop → --network host (docs/LESSONS.md).
 docker build --network host -t lp-ffmpeg-win "$here"
 id=$(docker create lp-ffmpeg-win)
 trap 'docker rm "$id" >/dev/null' EXIT

@@ -12,6 +12,9 @@ struct Gop {
     data: Vec<u8>,
     /// (byte offset, PTS) of every video PES start in this GOP, the first being the keyframe at 0.
     pes: Vec<(usize, u64)>,
+    /// Which ffmpeg process wrote it ([`Ring::reset_stream`] counts up): a clip never spans two,
+    /// their timestamps start over and the time between them has no video.
+    run: u32,
 }
 
 /// Result of [`Ring::cut`].
@@ -23,7 +26,8 @@ pub struct Cut {
     pub actual_start_ms: i64,
     /// Controller-clock time of the end of the video (wanted end, or the newest video).
     pub actual_end_ms: i64,
-    /// The wanted start is older than the oldest buffered keyframe (clip starts later than asked).
+    /// The wanted start is older than the oldest buffered keyframe, or before an encoder restart
+    /// (clip starts later than asked).
     pub start_older_than_buffer: bool,
     /// The wanted end is newer than the newest buffered video (clip ends earlier than asked).
     pub end_in_future: bool,
@@ -39,6 +43,7 @@ pub struct Ring {
     pat: Option<Vec<u8>>,
     pmt: Option<Vec<u8>>,
     last_video_ms: Option<i64>,
+    run: u32,
 }
 
 fn pts_diff(a: u64, b: u64) -> u64 {
@@ -57,6 +62,7 @@ impl Ring {
             pat: None,
             pmt: None,
             last_video_ms: None,
+            run: 0,
         }
     }
 
@@ -68,6 +74,7 @@ impl Ring {
     /// A new ffmpeg process starts: forget half-received bytes of the previous one.
     pub fn reset_stream(&mut self) {
         self.splitter = TsSplitter::default();
+        self.run = self.run.wrapping_add(1);
     }
 
     /// Drop everything (recording stopped: nothing may be kept, consent rule).
@@ -127,6 +134,7 @@ impl Ring {
                         pts,
                         data: Vec::new(),
                         pes: Vec::new(),
+                        run: self.run,
                     });
                 }
                 let Some(g) = self.gops.back_mut() else {
@@ -177,9 +185,18 @@ impl Ring {
             return None;
         }
         let start_idx = self.gops.iter().rposition(|g| g.wall_ms <= start_ms);
-        let older = start_idx.is_none();
-        let start_idx = start_idx.unwrap_or(0);
+        let mut older = start_idx.is_none();
+        let mut start_idx = start_idx.unwrap_or(0);
         let end_idx = self.gops.iter().rposition(|g| g.wall_ms <= end_ms)?;
+        // ffmpeg restarted inside the window: keep the part with the end (the moment itself)
+        let end_run = self.gops[end_idx].run;
+        if let Some(i) = (start_idx..end_idx)
+            .rev()
+            .find(|&i| self.gops[i].run != end_run)
+        {
+            start_idx = i + 1;
+            older = true;
+        }
         let mut ts = Vec::new();
         if let Some(p) = &self.pat {
             ts.extend_from_slice(p);
@@ -323,6 +340,23 @@ mod tests {
     }
 
     #[test]
+    fn cut_never_spans_an_encoder_restart() {
+        let mut r = Ring::new(60, 1 << 30);
+        fill(&mut r, 0, 60 * 10, 60); // keyframes at 0 .. 9 s
+        r.reset_stream();
+        fill(&mut r, 20_000, 60 * 10, 60); // restarted: keyframes at 20 .. 29 s
+        let c = r.cut(5_000, 25_000).expect("cut");
+        assert_eq!(c.actual_start_ms, 20_000, "starts after the restart");
+        assert!(c.start_older_than_buffer);
+        let c = r.cut(21_000, 25_000).expect("cut");
+        assert_eq!(c.actual_start_ms, 21_000);
+        assert!(!c.start_older_than_buffer);
+        // a window entirely before the restart is still cut from the old run
+        let c = r.cut(2_000, 5_000).expect("cut");
+        assert_eq!(c.actual_start_ms, 2_000);
+    }
+
+    #[test]
     fn cut_none_when_empty_or_window_before_buffer() {
         let r = Ring::new(5, 1 << 30);
         assert!(r.cut(0, 10).is_none());
@@ -431,6 +465,7 @@ mod ffmpeg_tests {
         let redo = crate::remux::Redo {
             encoder: crate::capture::Encoder::Mf,
             bitrate_mbps: 15,
+            gop: 30,
         };
         crate::remux::remux_cut(
             Path::new("ffmpeg"),

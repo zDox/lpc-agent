@@ -135,6 +135,11 @@ impl Queue {
         out
     }
 
+    /// Is this clip queued for upload (cut, not yet uploaded)?
+    pub fn has(&self, clip: &str) -> bool {
+        valid_clip_id(clip) && self.mp4_path(clip).is_file()
+    }
+
     pub fn len(&self) -> usize {
         std::fs::read_dir(&self.dir).map_or(0, |rd| {
             rd.flatten()
@@ -166,6 +171,20 @@ impl Queue {
                 created_ms: created,
             },
         )
+    }
+
+    /// Uploaded: out of the queue, but the video stays for the thumbnail under a `.mp4.part`
+    /// name (never listed; swept after two minutes if the thumbnail thread does not delete it).
+    pub fn finish(&self, clip: &str) -> Option<PathBuf> {
+        let _ = std::fs::remove_file(self.meta_path(clip));
+        let keep = self.dir.join(format!("{clip}.thumb.mp4.part"));
+        match std::fs::rename(self.mp4_path(clip), &keep) {
+            Ok(()) => Some(keep),
+            Err(_) => {
+                self.remove(clip);
+                None
+            }
+        }
     }
 
     pub fn remove(&self, clip: &str) {
@@ -219,6 +238,7 @@ mod tests {
         // "restart": a new Queue instance sees the same state
         let q2 = Queue::new(&d).unwrap();
         assert_eq!(q2.len(), 1);
+        assert!(q2.has("c1") && !q2.has("c2") && !q2.has("../c1"));
         assert_eq!(q2.due(10_000)[0].attempts, 1);
         q2.remove("c1");
         assert!(q2.is_empty());
@@ -241,5 +261,18 @@ mod tests {
             std::fs::write(self.part_path(clip), b"x").unwrap();
             self.commit(clip, now).unwrap();
         }
+    }
+
+    #[test]
+    fn finish_keeps_the_video_out_of_the_queue() {
+        let d = tmp("finish");
+        let q = Queue::new(&d).unwrap();
+        std::fs::write(d.join("c1.mp4"), b"x").unwrap();
+        assert_eq!(q.len(), 1);
+        let kept = q.finish("c1").unwrap();
+        assert!(kept.is_file());
+        assert_eq!(q.len(), 0);
+        assert!(q.due(i64::MAX / 2).is_empty());
+        let _ = std::fs::remove_dir_all(&d);
     }
 }

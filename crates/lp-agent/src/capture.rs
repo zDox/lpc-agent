@@ -193,6 +193,9 @@ pub struct Timing {
     pub first_byte: Duration,
     pub backoff_min: Duration,
     pub backoff_max: Duration,
+    /// A run shorter than this counts as a failure even with data (an encoder that dies a moment
+    /// after its first bytes): the next capture method gets its turn.
+    pub good_run: Duration,
 }
 
 impl Default for Timing {
@@ -202,6 +205,7 @@ impl Default for Timing {
             first_byte: Duration::from_secs(15),
             backoff_min: Duration::from_secs(1),
             backoff_max: Duration::from_secs(10),
+            good_run: Duration::from_secs(10),
         }
     }
 }
@@ -361,8 +365,10 @@ fn supervise(
             first = true;
             continue;
         }
-        if got_data {
+        if got_data && started.elapsed() >= t.good_run {
             shared.failures.store(0, Ordering::Relaxed);
+        } else if stop.load(Ordering::Relaxed) {
+            break;
         } else {
             shared.failures.fetch_add(1, Ordering::Relaxed);
         }
@@ -433,12 +439,7 @@ fn run_once(
     let stderr_tail = Arc::new(Mutex::new(String::new()));
     let err_thread = {
         let tail = stderr_tail.clone();
-        std::thread::spawn(move || {
-            for line in BufReader::new(err).lines().map_while(Result::ok) {
-                crate::info!("ffmpeg: {line}");
-                *tail.lock().unwrap_or_else(|e| e.into_inner()) = line;
-            }
-        })
+        std::thread::spawn(move || drain_stderr(err, &tail))
     };
 
     let mut reason: Option<String> = None;
@@ -498,6 +499,41 @@ fn run_once(
         shared.set_error(None);
     }
     got
+}
+
+/// Read ffmpeg's stderr to the end, whatever it contains: if nobody reads it, the pipe fills
+/// and ffmpeg stops. Lines go to the log (at most 20 per 10 s) and the last one to `tail`.
+fn drain_stderr(err: impl Read, tail: &Mutex<String>) {
+    const BURST: u32 = 20;
+    let mut r = BufReader::new(err);
+    let mut buf = Vec::new();
+    let (mut window, mut logged, mut skipped) = (Instant::now(), 0u32, 0u32);
+    loop {
+        buf.clear();
+        match r.read_until(b'\n', &mut buf) {
+            Ok(0) => break,
+            Ok(_) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) => break,
+        }
+        let line = String::from_utf8_lossy(&buf).trim_end().to_string();
+        if line.is_empty() {
+            continue;
+        }
+        if window.elapsed() >= Duration::from_secs(10) {
+            if skipped > 0 {
+                crate::info!("ffmpeg: ({skipped} more lines not logged)");
+            }
+            (window, logged, skipped) = (Instant::now(), 0, 0);
+        }
+        if logged < BURST {
+            crate::info!("ffmpeg: {line}");
+            logged += 1;
+        } else {
+            skipped += 1;
+        }
+        *tail.lock().unwrap_or_else(|e| e.into_inner()) = line;
+    }
 }
 
 /// While data flows the error is stale: clear it once the ring has video again.
@@ -602,7 +638,44 @@ mod tests {
             first_byte: Duration::from_secs(5),
             backoff_min: Duration::from_millis(100),
             backoff_max: Duration::from_millis(200),
+            good_run: Duration::from_secs(2),
         }
+    }
+
+    #[test]
+    fn stderr_is_read_past_bad_bytes() {
+        let tail = Mutex::new(String::new());
+        drain_stderr(&b"one\n\xff\xfe bad\r\nboom\n"[..], &tail);
+        assert_eq!(*tail.lock().unwrap(), "boom");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn short_runs_with_data_move_on_to_the_next_method() {
+        let f = fake_ts_file("short");
+        let shared = CaptureShared::new(Ring::new(30, 1 << 30));
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let (path, log) = (f.clone(), seen.clone());
+        // "ffmpeg": a few bytes, then it dies
+        let h = start(
+            move |failures| {
+                log.lock().unwrap().push(failures);
+                let mut c = Command::new("sh");
+                c.arg("-c").arg(format!("cat {}; exit 1", path.display()));
+                Some(c)
+            },
+            Arc::new(Clock::default()),
+            shared.clone(),
+            fast(),
+        );
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while seen.lock().unwrap().len() < 4 && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        h.stop();
+        let seen = seen.lock().unwrap().clone();
+        assert!(seen.len() >= 4 && seen[3] >= 3, "{seen:?}");
+        std::fs::remove_file(f).ok();
     }
 
     #[cfg(unix)]
@@ -668,7 +741,8 @@ mod tests {
         let h = start(
             |_| {
                 let mut c = Command::new("sh");
-                c.arg("-c").arg("echo boom >&2; exit 3");
+                c.arg("-c")
+                    .arg("printf 'x\\377\\376\\n' >&2; echo boom >&2; exit 3");
                 Some(c)
             },
             Arc::new(Clock::default()),

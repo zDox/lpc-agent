@@ -76,8 +76,29 @@ pub enum TrayState {
     Error,
 }
 
+/// The link of the current slot that joins our game server (tray item "Join <game>").
+#[derive(Debug, Clone, PartialEq)]
+pub struct JoinLink {
+    pub title: String,
+    pub url: String,
+}
+
+/// Only these links are ever opened (the controller's answer is not trusted for other schemes).
+/// Trackmania has no known reliable link, so only Steam's connect link is allowed.
+pub fn safe_join_url(url: &str) -> bool {
+    url.strip_prefix("steam://connect/").is_some_and(|rest| {
+        !rest.is_empty()
+            && url.len() <= 300
+            && rest
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || ":._-/~%".contains(c))
+    })
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct Status {
+    /// Set while the current slot is in warmup or live and has a join link.
+    pub join: Option<JoinLink>,
     pub connected: bool,
     pub paired: bool,
     pub controller: Option<String>,
@@ -94,6 +115,8 @@ pub struct Status {
     pub removing: bool,
     /// The player set the quality to off on their page.
     pub off_by_player: bool,
+    /// What is recorded: "auto: 1080p60", "auto: 720p30", "high (player): ..."
+    pub quality: Option<String>,
 }
 
 impl Status {
@@ -224,5 +247,22 @@ mod tests {
         st.error = None;
         st.pending_uploads = 2;
         assert!(st.tooltip().contains("2 clip(s)"));
+    }
+}
+
+#[cfg(test)]
+mod join_tests {
+    use super::safe_join_url;
+
+    #[test]
+    fn only_steam_connect_links() {
+        assert!(safe_join_url("steam://connect/lanserver.lan:27015"));
+        assert!(safe_join_url("steam://connect/10.0.0.5:27015/pw_1"));
+        assert!(!safe_join_url("steam://connect/"));
+        assert!(!safe_join_url("steam://run/730"));
+        assert!(!safe_join_url("https://example.com"));
+        assert!(!safe_join_url("steam://connect/a b"));
+        assert!(!safe_join_url("steam://connect/a\"b"));
+        assert!(!safe_join_url("file:///c:/windows/system32/calc.exe"));
     }
 }

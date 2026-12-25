@@ -180,11 +180,15 @@ fn register_hotkey(m: &GlobalHotKeyManager, old: Option<HotKey>, text: &str) -> 
 /// Tray icon, menu and hotkey on the calling (main) thread until quit.
 pub fn run_ui(core: &Arc<Core>, hotkey_tx: Sender<Instant>) {
     let menu = Menu::new();
-    let open = MenuItem::new("Open my page (settings, clips)", true, None);
+    let join = MenuItem::new("Join game", false, None);
+    let open = MenuItem::new("Open my page", true, None);
+    let settings = MenuItem::new("Recording settings", true, None);
     let check = MenuItem::new("Check my PC", true, None);
     let remove = MenuItem::new("Remove from this PC", true, None);
     let quit = MenuItem::new("Quit", true, None);
+    let _ = menu.append(&join);
     let _ = menu.append(&open);
+    let _ = menu.append(&settings);
     let _ = menu.append(&check);
     let _ = menu.append(&remove);
     let _ = menu.append(&quit);
@@ -207,6 +211,7 @@ pub fn run_ui(core: &Arc<Core>, hotkey_tx: Sender<Instant>) {
     let mut notice = crate::win_notice::Notice::new();
     let mut shown: Option<TrayState> = None;
     let mut last_tip = String::new();
+    let mut last_join: Option<String> = None;
     let mut last_update = Instant::now() - Duration::from_secs(10);
     while !core.quit.load(Ordering::Relaxed) {
         // the player changed the hotkey on their page: take the new one at once
@@ -235,8 +240,12 @@ pub fn run_ui(core: &Arc<Core>, hotkey_tx: Sender<Instant>) {
             }
         }
         while let Ok(ev) = MenuEvent::receiver().try_recv() {
-            if ev.id == open.id() {
-                core.open_page();
+            if ev.id == join.id() {
+                core.open_join();
+            } else if ev.id == open.id() {
+                core.open_page(crate::agent::Page::Home);
+            } else if ev.id == settings.id() {
+                core.open_page(crate::agent::Page::Settings);
             } else if ev.id == check.id() {
                 core.check_pc(false);
             } else if ev.id == remove.id() {
@@ -248,6 +257,20 @@ pub fn run_ui(core: &Arc<Core>, hotkey_tx: Sender<Instant>) {
         if last_update.elapsed() >= Duration::from_millis(500) {
             last_update = Instant::now();
             let st = core.status_snapshot();
+            let link = st.join.as_ref().map(|l| l.title.clone());
+            if link != last_join {
+                match &link {
+                    Some(t) => {
+                        join.set_text(format!("Join {t}"));
+                        join.set_enabled(true);
+                    }
+                    None => {
+                        join.set_text("Join game");
+                        join.set_enabled(false);
+                    }
+                }
+                last_join = link;
+            }
             if let Some(t) = &tray {
                 let state = st.tray_state();
                 if shown != Some(state) {

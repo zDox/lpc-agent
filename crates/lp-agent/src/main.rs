@@ -1,8 +1,9 @@
-//! LPC agent (clip recording and upload for the player PCs). See `docs/DESIGN-v2.md` §5 and `prompt-v2.md` §3f.
+//! LPC agent (clip recording and upload for the player PCs). See `docs/DESIGN.md` §5 and `docs/BRIEF.md` §3f.
 //!
 //! `lpc-agent`                 normal run (tray, controller connection)
 //! `lpc-agent probe`           print GPU, encoder and ffmpeg
 //! `lpc-agent check`           the PC check, printed and saved to the desktop
+//! `lpc-agent gpu-test [N]`   read the GPU counters for N seconds (auto quality)
 //! `lpc-agent capture-test`    record into the ring buffer, cut the last 15 s, remux (no controller)
 #![cfg_attr(windows, windows_subsystem = "windows")]
 // Tray, hotkey and DXGI code exists only on Windows; on Linux those helpers are test-only.
@@ -10,6 +11,7 @@
 
 mod agent;
 mod audio;
+mod autoquality;
 mod blacktest;
 mod bundle;
 mod capture;
@@ -35,11 +37,14 @@ mod screen;
 mod settings;
 mod state;
 mod testclip;
+mod thumb;
 mod update;
 #[cfg(windows)]
 mod win;
 #[cfg(windows)]
 mod win_audio;
+#[cfg(windows)]
+mod win_gpu;
 #[cfg(windows)]
 mod win_info;
 #[cfg(windows)]
@@ -65,7 +70,7 @@ fn main() {
     let paths = Paths::detect();
     let cli = matches!(
         args.first().map(String::as_str),
-        Some("probe" | "capture-test" | "check" | "help" | "--help" | "-h")
+        Some("probe" | "capture-test" | "check" | "gpu-test" | "help" | "--help" | "-h")
     );
     if cli {
         platform::attach_console();
@@ -97,6 +102,7 @@ fn main() {
     let code = match args.first().map(String::as_str) {
         Some("probe") => probe(&cfg),
         Some("capture-test") => capture_test(&cfg, &args[1..]),
+        Some("gpu-test") => gpu_test(&args[1..]),
         Some("check") => match check::run_to_file(&cfg, &paths) {
             Ok(f) => {
                 out(&std::fs::read_to_string(&f).unwrap_or_default());
@@ -158,6 +164,34 @@ fn probe(cfg: &AgentConfig) -> i32 {
         ffmpeg_version(&ff)
     ));
     out(&format!("controller candidates: {:?}", cfg.candidates()));
+    0
+}
+
+/// Print what the automatic quality sees: the GPU load once a second.
+fn gpu_test(args: &[String]) -> i32 {
+    let secs: u64 = args.first().and_then(|a| a.parse().ok()).unwrap_or(10);
+    let mut c = match autoquality::GpuCounters::open() {
+        Ok(c) => c,
+        Err(e) => {
+            out(&format!("GPU counters not readable: {e}"));
+            return 1;
+        }
+    };
+    for _ in 0..secs {
+        std::thread::sleep(Duration::from_secs(1));
+        match c.read() {
+            Some(v) => {
+                let s = autoquality::fold(&v);
+                out(&format!(
+                    "gpu: 3D {:.1} % encode {:.1} % ({} instances)",
+                    s.three_d,
+                    s.encode,
+                    v.len()
+                ));
+            }
+            None => out("gpu: no value yet"),
+        }
+    }
     0
 }
 

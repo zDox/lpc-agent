@@ -1,7 +1,7 @@
 //! Event protocol of the LAN-party controller (v2).
 //!
-//! The binding contract is `docs/DESIGN-v2.md` §1-§2; per-game event lists come from
-//! `prompt-v2.md` §5a. One append-only log of [`Event`]s, JSON on the wire.
+//! The binding contract is `docs/DESIGN.md` §1-§2; per-game event lists come from
+//! `docs/BRIEF.md` §5a. One append-only log of [`Event`]s, JSON on the wire.
 //!
 //! Rules for payloads: players are never payload fields (they are [`Participant`]s with a
 //! role, see the `ROLE_*` constants and the per-event docs); payloads carry only non-player
@@ -57,6 +57,23 @@ pub const RESERVED_NAMES: &[&str] = &[
 ];
 
 /// Standard participant roles (extendable: roles are plain strings).
+/// In-game name as an identity key (Among Us, TABG, Chained Together: games that give us no
+/// account id): letters and digits only, lower case, so `Al!ce_01` and `alce01` are the same
+/// account. A name without any letter or digit (emoji only) keeps its trimmed lower-case form.
+#[must_use]
+pub fn norm_name(s: &str) -> String {
+    let n: String = s
+        .chars()
+        .filter(|c| c.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect();
+    if n.is_empty() {
+        s.trim().to_lowercase()
+    } else {
+        n
+    }
+}
+
 pub mod roles {
     /// Who did it.
     pub const ACTOR: &str = "actor";

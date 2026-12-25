@@ -64,10 +64,11 @@ pub fn capture_audio(source: &Source, clock: &Clock, ring: &SharedAudio, stop: &
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
     }
     let mut last_err = String::new();
+    let mut sep = Separation::default();
     while !stop.load(Ordering::Relaxed) {
         let r = match source {
             Source::Mic => device(false, clock, ring, &mut || stop.load(Ordering::Relaxed)),
-            Source::Game { view, whole_pc } => game(view, whole_pc, clock, ring, stop),
+            Source::Game { view, whole_pc } => game(view, whole_pc, &mut sep, clock, ring, stop),
         };
         match r {
             Ok(()) => last_err.clear(),
@@ -86,9 +87,24 @@ pub fn capture_audio(source: &Source, clock: &Clock, ring: &SharedAudio, stop: &
     }
 }
 
+/// Can the game's sound be recorded on its own?
+#[derive(Default)]
+struct Separation {
+    /// The game process the counts are for.
+    pid: u32,
+    /// Failed tries in a row for `pid`.
+    fails: u32,
+    /// This Windows cannot record a single process at all (before 10 2004).
+    unsupported: bool,
+}
+
+/// Tries for one game process before its sound comes from the whole PC.
+const SEPARATE_TRIES: u32 = 3;
+
 fn game(
     view: &GameView,
     whole_pc: &AtomicBool,
+    sep: &mut Separation,
     clock: &Clock,
     ring: &SharedAudio,
     stop: &AtomicBool,
@@ -99,18 +115,39 @@ fn game(
         std::thread::sleep(Duration::from_millis(100));
         return Ok(());
     }
+    if sep.pid != pid {
+        // another game process: try to record it alone again
+        (sep.pid, sep.fails) = (pid, 0);
+        whole_pc.store(sep.unsupported, Ordering::Relaxed);
+    }
     if pid == PID_ALL || whole_pc.load(Ordering::Relaxed) {
         return device(true, clock, ring, &mut over);
     }
     match process_client(pid) {
         Ok(client) => {
+            sep.fails = 0;
             crate::info!("audio: recording process {pid} only");
             pump(&client, clock, ring, &mut over)
         }
         Err(e) => {
-            crate::warn_!("audio: cannot separate the game ({e}), recording the whole PC");
-            whole_pc.store(true, Ordering::Relaxed);
-            Ok(())
+            if process_client(std::process::id()).is_err() {
+                crate::warn_!(
+                    "audio: this Windows cannot record one program ({e}), recording the whole PC"
+                );
+                sep.unsupported = true;
+                whole_pc.store(true, Ordering::Relaxed);
+                return Ok(());
+            }
+            sep.fails += 1;
+            if sep.fails >= SEPARATE_TRIES {
+                crate::warn_!(
+                    "audio: cannot separate process {pid} ({e}, {} tries), recording the whole PC",
+                    sep.fails
+                );
+                whole_pc.store(true, Ordering::Relaxed);
+                return Ok(());
+            }
+            Err(e) // tried again in 2 s (the game may just have been starting or closing)
         }
     }
 }

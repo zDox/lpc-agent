@@ -78,6 +78,26 @@ impl ModFiles {
         Ok(Self { root, sent })
     }
 
+    /// The controller's public key for a host mod that seals its lines (Among Us): written to
+    /// `<root>/<game>/controller-key.pem` next to the mod's files; only when it differs (a new
+    /// controller key replaces the old one, the mod re-reads the file per line). `Ok(true)` =
+    /// written. Not a `.jsonl`, so it is never forwarded.
+    pub fn write_controller_key(root: &Path, game: &str, pem: &str) -> std::io::Result<bool> {
+        let dir = root.join(game);
+        let file = dir.join("controller-key.pem");
+        if pem.trim().is_empty() || !pem.contains("PUBLIC KEY") {
+            return Err(std::io::Error::other("not a public key"));
+        }
+        if std::fs::read_to_string(&file).is_ok_and(|old| old == pem) {
+            return Ok(false);
+        }
+        std::fs::create_dir_all(&dir)?;
+        let tmp = dir.join("controller-key.tmp");
+        std::fs::write(&tmp, pem)?;
+        std::fs::rename(&tmp, &file)?;
+        Ok(true)
+    }
+
     fn save(&self) {
         let tmp = self.root.join("sent.tmp");
         let r = serde_json::to_vec(&self.sent)
@@ -210,6 +230,29 @@ mod tests {
         let f = std::fs::OpenOptions::new().write(true).open(p).unwrap();
         f.set_modified(SystemTime::now() - Duration::from_secs(s))
             .unwrap();
+    }
+
+    #[test]
+    fn controller_key_is_written_where_the_mod_reads_it_and_refreshed() {
+        let d = dir("key");
+        let a = "-----BEGIN PUBLIC KEY-----\nAAA\n-----END PUBLIC KEY-----\n";
+        let b = "-----BEGIN PUBLIC KEY-----\nBBB\n-----END PUBLIC KEY-----\n";
+        assert!(ModFiles::write_controller_key(&d, "among_us", a).unwrap());
+        assert!(!ModFiles::write_controller_key(&d, "among_us", a).unwrap());
+        assert_eq!(
+            std::fs::read_to_string(d.join("among_us/controller-key.pem")).unwrap(),
+            a
+        );
+        assert!(ModFiles::write_controller_key(&d, "among_us", b).unwrap());
+        assert_eq!(
+            std::fs::read_to_string(d.join("among_us/controller-key.pem")).unwrap(),
+            b
+        );
+        assert!(ModFiles::write_controller_key(&d, "among_us", "garbage").is_err());
+        // never forwarded as a mod file
+        let mut m = ModFiles::new(d.clone()).unwrap();
+        assert_eq!(m.step::<()>(0, &mut |_| Ok(())), Ok(0));
+        std::fs::remove_dir_all(d).unwrap();
     }
 
     #[test]

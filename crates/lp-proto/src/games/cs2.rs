@@ -1,4 +1,4 @@
-//! CS2 events (MatchZy log + own CounterStrikeSharp plugin).
+//! CS2 events (our own CounterStrikeSharp plugin).
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};

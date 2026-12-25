@@ -16,6 +16,8 @@ use std::process::Stdio;
 pub struct Redo {
     pub encoder: Encoder,
     pub bitrate_mbps: u32,
+    /// Frames between keyframes: without it ffmpeg takes 250, and players cannot seek well.
+    pub gop: u32,
 }
 
 /// Black boxes over everything that is not the game.
@@ -36,11 +38,9 @@ fn mask_filter(masks: &[Mask]) -> String {
                 continue;
             }
             f.push(format!(
-                "drawbox=x=iw*{l:.4}:y=ih*{t:.4}:w=iw*{:.4}:h=ih*{:.4}:color=black:t=fill:enable='between(t,{:.3},{:.3})'",
-                r - l,
-                b - t,
-                m.from_s,
-                m.to_s
+                // whole pixels, rounded outwards: rounding down leaves a line at the edge
+                "drawbox=x=floor(iw*{l:.4}):y=floor(ih*{t:.4}):w=ceil(iw*{r:.4})-floor(iw*{l:.4}):h=ceil(ih*{b:.4})-floor(ih*{t:.4}):color=black:t=fill:enable='between(t,{:.3},{:.3})'",
+                m.from_s, m.to_s
             ));
         }
     }
@@ -67,6 +67,7 @@ pub fn remux_args(wav: Option<&Path>, masks: &[Mask], redo: Redo, out: &Path) ->
     } else {
         a.extend(["-vf".to_string(), mask_filter(masks)]);
         a.extend(redo.encoder.args(redo.bitrate_mbps));
+        a.extend(["-g".to_string(), redo.gop.max(1).to_string()]);
     }
     a.extend(s(&["-movflags", "+faststart", "-f", "mp4", "-y"]));
     a.push(out.to_string_lossy().into_owned());
@@ -174,6 +175,7 @@ mod tests {
     const REDO: Redo = Redo {
         encoder: Encoder::Amf,
         bitrate_mbps: 15,
+        gop: 30,
     };
 
     #[test]
@@ -192,10 +194,41 @@ mod tests {
         ];
         let f = mask_filter(&m);
         assert_eq!(f.matches("drawbox").count(), 3); // all; left and right of the window
-        assert!(f.contains("x=iw*0.0000:y=ih*0.0000:w=iw*1.0000:h=ih*1.0000"));
         assert!(f.contains("between(t,1.000,2.500)"));
         let a = remux_args(None, &m, REDO, Path::new("o.mp4")).join(" ");
         assert!(a.contains("-c:v h264_amf") && !a.contains("copy"));
+        assert!(a.contains("-g 30"), "a keyframe every second: {a}");
+    }
+
+    /// A maximised window: title bar and taskbar black down to the last pixel row (2026-12-25).
+    #[test]
+    fn bars_reach_the_edge() {
+        let keep = Some([0.013, 23.0 / 1080.0, 0.987, 1040.0 / 1080.0]);
+        let vf = mask_filter(&[Mask {
+            from_s: 0.0,
+            to_s: 9.0,
+            keep,
+        }]);
+        for (w, h) in [(1280usize, 720usize), (1920, 1080), (1366, 768)] {
+            let Ok(o) = std::process::Command::new("ffmpeg")
+                .args(["-v", "error", "-nostdin", "-f", "lavfi", "-i"])
+                .arg(format!("color=white:s={w}x{h}:r=1:d=1"))
+                .args(["-vf", &format!("{vf},format=gray"), "-frames:v", "1"])
+                .args(["-f", "rawvideo", "-"])
+                .output()
+            else {
+                return; // no ffmpeg here
+            };
+            assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+            let px = |x: usize, y: usize| o.stdout[y * w + x];
+            for x in 0..w {
+                assert!(px(x, 0) < 40 && px(x, h - 1) < 40, "row, {w}x{h} x={x}");
+            }
+            for y in 0..h {
+                assert!(px(0, y) < 40 && px(w - 1, y) < 40, "column, {w}x{h}");
+            }
+            assert!(px(w / 2, h / 2) > 200, "the game stays visible");
+        }
     }
 
     /// The real filter chain, decoded again (full ffmpeg on Linux, software encoder).

@@ -27,7 +27,10 @@ events! {
     /// Manhunt events. Roles `runner` and `hunter` are set on every event that has them.
     ManhuntEvent {
         /// Round begins: runner and hunters teleported. Roles: `runner`, `hunter`.
-        RoundStart = "round_start" { head_start_ms: u64, round_length_ms: u64, spawn: Option<Position> },
+        RoundStart = "round_start" { head_start_ms: u64, round_length_ms: u64 },
+        /// World and start of the round (use with `secret` slot_end: a replay plays the same one).
+        /// `seed` is text, it does not fit into a JSON number everywhere. Roles: `runner`.
+        RoundWorld = "round_world" { world: String, seed: String, start: Position },
         /// Head start over, hunters released. Roles: `runner`.
         HeadstartEnd = "headstart_end" {},
         /// Round over. Roles: `runner`.

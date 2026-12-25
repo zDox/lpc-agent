@@ -162,8 +162,9 @@ pub fn desktop_dir() -> Option<PathBuf> {
     }
 }
 
-/// Open a file or web address with the player's default program.
-pub fn open(target: &str) {
+/// Open a file or web address with the player's default program. Only through
+/// `platform::open_url` / `open_file`, which check the target first.
+pub fn shell_open(target: &str) {
     // SAFETY: strings outlive the call; no window handle is passed.
     unsafe {
         ShellExecuteW(

@@ -1,5 +1,68 @@
 {
   "$defs": {
+    "AccountInput": {
+      "description": "`PUT /api/me/accounts`: add an account by what the player knows: a Steam profile link (or\nSteamID64), a Minecraft name, a Riot ID, an in-game name.",
+      "properties": {
+        "input": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/IdentityKind"
+        }
+      },
+      "required": [
+        "kind",
+        "input"
+      ],
+      "type": "object"
+    },
+    "AccountRef": {
+      "description": "One game account.",
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/IdentityKind"
+        },
+        "value": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "value"
+      ],
+      "type": "object"
+    },
+    "AccountSource": {
+      "description": "How an account came to a player.",
+      "oneOf": [
+        {
+          "enum": [
+            "admin"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "file",
+          "description": "The roster in the event config.",
+          "type": "string"
+        },
+        {
+          "const": "player",
+          "description": "Typed in by the player.",
+          "type": "string"
+        },
+        {
+          "const": "claim",
+          "description": "\"That's me\" on an account seen in a game.",
+          "type": "string"
+        },
+        {
+          "const": "auto",
+          "description": "Seen coming from the player's PC.",
+          "type": "string"
+        }
+      ]
+    },
     "AgentSettings": {
       "description": "A player's agent settings (decisions 4, 5, 9), stored per player on the controller:\n`GET`/`PUT /api/me/settings` (player session or device token), sent to the player's agents.",
       "properties": {
@@ -205,7 +268,7 @@
           "type": "object"
         },
         {
-          "description": "Roles: `actor` = who finished a task, if known.",
+          "description": "Roles: none (the mod only reports the totals). Secret unless the task bar is always shown.",
           "properties": {
             "tasks_done": {
               "format": "uint32",
@@ -230,7 +293,7 @@
           "type": "object"
         },
         {
-          "description": "Roles: `winner` = winning players.",
+          "description": "Public, no participants (the winning players are in the secret `player_game` events).",
           "properties": {
             "reason": {
               "type": "string"
@@ -455,6 +518,23 @@
           "description": "The game's MVP award (rule file `mvp = true`): shown as MVP on the result card.",
           "type": "boolean"
         },
+        "round": {
+          "description": "Round in which the winning value was set (`min`/`max` stats over event values).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "runner_up": {
+          "description": "Best value of the others, for the gap to second (rule `show_gap = true` only).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "slot": {
           "type": [
             "string",
@@ -489,6 +569,38 @@
         "title",
         "subjects",
         "value"
+      ],
+      "type": "object"
+    },
+    "BreakInfo": {
+      "description": "A break between games: the screen shows party-wide highlights (user 2026-12-06).",
+      "properties": {
+        "text": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "until_ms": {
+          "description": "Epoch ms when the break ends, if set.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "CaptionRequest": {
+      "description": "`POST /api/me/clips/{id}/caption` (own clips): empty = back to the generated title.",
+      "properties": {
+        "caption": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "caption"
       ],
       "type": "object"
     },
@@ -698,6 +810,48 @@
       ],
       "type": "string"
     },
+    "ClaimableAccount": {
+      "properties": {
+        "game": {
+          "description": "Game id where it was seen.",
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/IdentityKind"
+        },
+        "name": {
+          "type": "string"
+        },
+        "seen_ms": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "value": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "value",
+        "name",
+        "game",
+        "seen_ms"
+      ],
+      "type": "object"
+    },
+    "ClipBufferSetting": {
+      "anyOf": [
+        {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "description": "A clip buffer: seconds, or `\"auto\"` (Trackmania: computed from the maps)."
+    },
     "ClipJump": {
       "properties": {
         "clip": {
@@ -734,6 +888,13 @@
     },
     "ClipView": {
       "properties": {
+        "caption": {
+          "description": "Title set by the recording player; replaces `title` everywhere.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "end_ms": {
           "format": "int64",
           "type": "integer"
@@ -748,6 +909,14 @@
         "id": {
           "type": "string"
         },
+        "likes": {
+          "default": [],
+          "description": "Players who gave it a 👍.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "match_no": {
           "format": "uint32",
           "minimum": 0,
@@ -759,6 +928,37 @@
         "player": {
           "description": "Whose PC recorded it.",
           "type": "string"
+        },
+        "players": {
+          "default": [],
+          "description": "Who is in it: the triggering event's players (actor first, as the connector listed them).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "rating": {
+          "default": 0.0,
+          "description": "Order of the clips everywhere: `score` + likes × `party.clip_like_score`.",
+          "format": "double",
+          "type": "number"
+        },
+        "roles": {
+          "default": [],
+          "description": "Role of each of `players` in the event (`killer`, `victim`, …), same order.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "round": {
+          "description": "Round of the triggering event.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
         },
         "rule": {
           "type": "string"
@@ -776,6 +976,13 @@
         },
         "status": {
           "$ref": "#/$defs/ClipStatus"
+        },
+        "thumb": {
+          "description": "`/clips/{id}.jpg` once the agent sent a thumbnail.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "title": {
           "type": "string"
@@ -895,6 +1102,18 @@
         "healthy": {
           "type": "boolean"
         },
+        "hold": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/HoldState"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "A requested or reached stop at a round/map boundary."
+        },
         "join": {
           "anyOf": [
             {
@@ -932,8 +1151,28 @@
           },
           "type": "array"
         },
+        "progress": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LiveProgress"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Where the running game is (map series, round, time left)."
+        },
         "server": {
           "$ref": "#/$defs/ServerState"
+        },
+        "start_blocked": {
+          "default": null,
+          "description": "Why the game cannot start now (players or their start places are missing). The controller\nrefuses the countdown with this text.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "summary": {
           "description": "Short human text (\"server running, 3/10 players\", \"container exited 137\").",
@@ -1856,6 +2095,13 @@
           "description": "The player turned recording off (brief §3f decision 5).",
           "type": "boolean"
         },
+        "recording_quality": {
+          "description": "The recording quality in use, from the agent's latest status.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "status": {
           "$ref": "#/$defs/DeviceStatus"
         }
@@ -2143,33 +2389,286 @@
             "op"
           ],
           "type": "object"
+        },
+        {
+          "description": "Stop at the end of the running round; go on with `Resume` (user 2026-12-06).",
+          "properties": {
+            "op": {
+              "const": "stop_after_round",
+              "type": "string"
+            }
+          },
+          "required": [
+            "op"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Stop at the end of the running map (match); go on with `Resume`.",
+          "properties": {
+            "op": {
+              "const": "stop_after_map",
+              "type": "string"
+            }
+          },
+          "required": [
+            "op"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Forget a `StopAfterRound`/`StopAfterMap` that has not stopped the game yet.",
+          "properties": {
+            "op": {
+              "const": "cancel_stop",
+              "type": "string"
+            }
+          },
+          "required": [
+            "op"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Autoplay between rounds/maps (on by default). Off: the game stops at every boundary.",
+          "properties": {
+            "on": {
+              "type": "boolean"
+            },
+            "op": {
+              "const": "autoplay",
+              "type": "string"
+            }
+          },
+          "required": [
+            "op",
+            "on"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Move a map that is not played yet to position `to` (index in `LiveProgress.maps`) of the\nseries (user 2026-12-06: the series as a playlist). Applies at the next map change.\n`from` is the index of the map to move (the same map can be in the series more than once;\n`map` must be the map at that index, else the op fails; none = the first one not played).",
+          "properties": {
+            "from": {
+              "default": null,
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "map": {
+              "type": "string"
+            },
+            "op": {
+              "const": "move_map",
+              "type": "string"
+            },
+            "to": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "op",
+            "map",
+            "to"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Add a map (id from the game's map list) to the series at `at` (index in\n`LiveProgress.maps`; none = at the end).",
+          "properties": {
+            "at": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "map": {
+              "type": "string"
+            },
+            "op": {
+              "const": "add_map",
+              "type": "string"
+            }
+          },
+          "required": [
+            "op",
+            "map"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Take a map that is not played yet out of the series. `at` is its index like `from` of\n`MoveMap`.",
+          "properties": {
+            "at": {
+              "default": null,
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "map": {
+              "type": "string"
+            },
+            "op": {
+              "const": "remove_map",
+              "type": "string"
+            }
+          },
+          "required": [
+            "op",
+            "map"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The paused round ends here and its time counts (Manhunt: the runner lost the connection).",
+          "properties": {
+            "op": {
+              "const": "count_round",
+              "type": "string"
+            }
+          },
+          "required": [
+            "op"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "End the preparation of the players now: whoever is not ready gets a random choice\n(Manhunt scouting).",
+          "properties": {
+            "op": {
+              "const": "end_scouting",
+              "type": "string"
+            }
+          },
+          "required": [
+            "op"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The next round may start although players are missing.",
+          "properties": {
+            "on": {
+              "type": "boolean"
+            },
+            "op": {
+              "const": "allow_missing",
+              "type": "string"
+            }
+          },
+          "required": [
+            "op",
+            "on"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "CS2 after the knife round: the winners stay on their side or switch (the admin's choice\noverrides the winners' vote).",
+          "properties": {
+            "op": {
+              "const": "knife_side",
+              "type": "string"
+            },
+            "switch": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "op",
+            "switch"
+          ],
+          "type": "object"
         }
       ]
     },
     "GameOpKind": {
       "description": "The [`GameOp`]s a connector can carry out in the game.",
-      "enum": [
-        "replay_round",
-        "replay_match",
-        "extend",
-        "play_on",
-        "skip_map",
-        "pick_map",
-        "set_points_limit",
-        "pause",
-        "resume",
-        "countdown"
+      "oneOf": [
+        {
+          "enum": [
+            "replay_round",
+            "replay_match",
+            "extend",
+            "play_on",
+            "skip_map",
+            "pick_map",
+            "set_points_limit",
+            "pause",
+            "resume",
+            "stop_after_round",
+            "stop_after_map",
+            "cancel_stop",
+            "autoplay",
+            "move_map",
+            "add_map",
+            "remove_map",
+            "knife_side",
+            "count_round",
+            "end_scouting",
+            "allow_missing"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "countdown",
+          "description": "In warmup: the connector starts the game itself at GO (the lifecycle goes to `live` at\nGO) and turns off the game's own start countdown where it can.",
+          "type": "string"
+        }
+      ]
+    },
+    "HoldState": {
+      "description": "A requested stop at the next round/map boundary (`stopped` once the game waits there).",
+      "properties": {
+        "next_map": {
+          "default": null,
+          "description": "The map that comes next (for the screen: \"Break, next map … soon\").",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "stopped": {
+          "type": "boolean"
+        },
+        "unit": {
+          "$ref": "#/$defs/StopUnit"
+        }
+      },
+      "required": [
+        "unit",
+        "stopped"
       ],
-      "type": "string"
+      "type": "object"
     },
     "IdentityKind": {
-      "enum": [
-        "steam64",
-        "minecraft_uuid",
-        "tm_login",
-        "riot_id"
-      ],
-      "type": "string"
+      "oneOf": [
+        {
+          "enum": [
+            "steam64",
+            "minecraft_uuid",
+            "tm_login",
+            "riot_id",
+            "tabg_name",
+            "chained_name"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "among_us_name",
+          "description": "The in-game name stands in for an account id in games that never tell one.",
+          "type": "string"
+        }
+      ]
     },
     "IdentityRequest": {
       "description": "`POST /api/admin/players/{player}/identity`: link a game account to a roster player. It\noverrides the roster file and is taken away from whoever had it before. Connectors get the new\nroster at once.",
@@ -2193,11 +2692,21 @@
     "IdentityView": {
       "description": "A game account the admin linked to a roster player.",
       "properties": {
+        "at_ms": {
+          "default": 0,
+          "description": "When it was linked (0 = unknown).",
+          "format": "int64",
+          "type": "integer"
+        },
         "kind": {
           "$ref": "#/$defs/IdentityKind"
         },
         "player": {
           "type": "string"
+        },
+        "source": {
+          "$ref": "#/$defs/AccountSource",
+          "default": "admin"
         },
         "value": {
           "type": "string"
@@ -2263,6 +2772,133 @@
         {
           "const": "done",
           "description": "The admin advanced past review; the schedule moves on.",
+          "type": "string"
+        }
+      ]
+    },
+    "LikeRequest": {
+      "description": "`POST /api/me/clips/{id}/like`: give or take back the player's 👍.",
+      "properties": {
+        "like": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "like"
+      ],
+      "type": "object"
+    },
+    "LiveProgress": {
+      "description": "Where the running game is (admin and screen; no secrets).",
+      "properties": {
+        "autoplay": {
+          "default": null,
+          "description": "Autoplay between rounds/maps; `None`: the game has no such switch.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "finished": {
+          "default": [],
+          "description": "Players done with the running round (Trackmania finishes).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "knife_winner": {
+          "default": null,
+          "description": "CS2: the team that won the knife round (set in `SideChoice`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "maps": {
+          "default": [],
+          "description": "The map series in play order.",
+          "items": {
+            "$ref": "#/$defs/SeriesMap"
+          },
+          "type": "array"
+        },
+        "points_limit": {
+          "default": null,
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "round": {
+          "default": null,
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "rounds": {
+          "default": null,
+          "description": "Rounds per map, if the game has a fixed number.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "stage": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LiveStage"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Where the game is inside the running map, for games with more than \"playing\"."
+        },
+        "time_left_ms": {
+          "default": null,
+          "description": "Time left on the running map/round at the time of the status (ms).",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "warmup_map": {
+          "default": null,
+          "description": "Name of the map played before the series starts (Trackmania warm-up map, never counts).",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "LiveStage": {
+      "description": "Stage inside a map (CS2 knife round and side choice, user 2026-12-06).",
+      "oneOf": [
+        {
+          "enum": [
+            "warmup",
+            "knife",
+            "playing",
+            "halftime",
+            "overtime"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "side_choice",
+          "description": "The knife winners choose a side (team in `LiveProgress`-less games: see the feed).",
           "type": "string"
         }
       ]
@@ -2802,16 +3438,6 @@
               "minimum": 0,
               "type": "integer"
             },
-            "spawn": {
-              "anyOf": [
-                {
-                  "$ref": "#/$defs/Position"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
             "type": {
               "const": "round_start",
               "type": "string"
@@ -2821,6 +3447,31 @@
             "type",
             "head_start_ms",
             "round_length_ms"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "World and start of the round (use with `secret` slot_end: a replay plays the same one).\n`seed` is text, it does not fit into a JSON number everywhere. Roles: `runner`.",
+          "properties": {
+            "seed": {
+              "type": "string"
+            },
+            "start": {
+              "$ref": "#/$defs/Position"
+            },
+            "type": {
+              "const": "round_world",
+              "type": "string"
+            },
+            "world": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "world",
+            "seed",
+            "start"
           ],
           "type": "object"
         },
@@ -3025,14 +3676,95 @@
       ],
       "type": "string"
     },
+    "MapCatalog": {
+      "description": "`GET /api/admin/maps?game=`: maps to pick from (CS2 official maps, Trackmania campaign\npositions). Anything else is typed in and looked up.",
+      "properties": {
+        "game": {
+          "type": "string"
+        },
+        "hint": {
+          "description": "How to enter other maps.",
+          "type": "string"
+        },
+        "maps": {
+          "items": {
+            "$ref": "#/$defs/MapOption"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "game",
+        "maps",
+        "hint"
+      ],
+      "type": "object"
+    },
     "MapChoice": {
       "description": "A map the admin can pick.",
       "properties": {
+        "author": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "group": {
+          "description": "Section in the map picker (\"Summer 2026\", \"Official\", \"Workshop\", \"On the server\").",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "id": {
           "type": "string"
         },
         "name": {
           "type": "string"
+        },
+        "picture": {
+          "description": "Picture URL (`/maps/<game>/<id>`, served by the controller); none: name only.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ],
+      "type": "object"
+    },
+    "MapOption": {
+      "description": "A map to pick in the editor.",
+      "properties": {
+        "author": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "group": {
+          "description": "Section in the map picker (\"Summer 2026\", \"Official\", \"Workshop\", \"On the server\").",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "description": "What goes into `SetupSlot.maps`.",
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "picture": {
+          "description": "Picture URL (`/maps/<game>/<id>`, served by the controller); none: name only.",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [
@@ -3094,6 +3826,93 @@
         "body"
       ],
       "type": "string"
+    },
+    "MyAccount": {
+      "properties": {
+        "at_ms": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "kind": {
+          "$ref": "#/$defs/IdentityKind"
+        },
+        "name": {
+          "description": "Display name (Steam name, Minecraft name, name in the game), if known.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source": {
+          "$ref": "#/$defs/AccountSource"
+        },
+        "value": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "value",
+        "source",
+        "at_ms"
+      ],
+      "type": "object"
+    },
+    "MyAccounts": {
+      "description": "`GET /api/me/accounts` / `PUT /api/me/accounts` (body: [`IdentityRequest`]): the player's own\ngame accounts and in-game names.",
+      "properties": {
+        "accounts": {
+          "description": "The player's accounts.",
+          "items": {
+            "$ref": "#/$defs/MyAccount"
+          },
+          "type": "array"
+        },
+        "claimable": {
+          "description": "Accounts seen in a game that belong to nobody yet, of kinds the player has none of\n(\"Is this you?\"; the player's dismissed ones left out).",
+          "items": {
+            "$ref": "#/$defs/ClaimableAccount"
+          },
+          "type": "array"
+        },
+        "needed": {
+          "description": "Account kinds the scheduled games use, with the games.",
+          "items": {
+            "$ref": "#/$defs/NeededAccount"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "accounts",
+        "needed",
+        "claimable"
+      ],
+      "type": "object"
+    },
+    "NeededAccount": {
+      "properties": {
+        "games": {
+          "description": "Game ids in schedule order.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "kind": {
+          "$ref": "#/$defs/IdentityKind"
+        },
+        "ready": {
+          "description": "The player has an account of this kind (or the game finds them by their roster name).",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "kind",
+        "games",
+        "ready"
+      ],
+      "type": "object"
     },
     "NoticeView": {
       "properties": {
@@ -3577,12 +4396,21 @@
     },
     "PeakRunEnd": {
       "description": "Why a run ended.",
-      "enum": [
-        "time",
-        "summit",
-        "wipe"
-      ],
-      "type": "string"
+      "oneOf": [
+        {
+          "enum": [
+            "time",
+            "summit",
+            "wipe"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "ended",
+          "description": "The game ended the run in another way (neither summit nor wipe).",
+          "type": "string"
+        }
+      ]
     },
     "PhoneLink": {
       "description": "`POST /api/agent/phone-link` (device token): a one-time code that logs the player's phone in\nas that player. The agent's page shows `url` as a QR code.",
@@ -3633,8 +4461,64 @@
       ],
       "type": "object"
     },
+    "PlayedMatchView": {
+      "description": "A match of a slot as the events show it.",
+      "properties": {
+        "ended_ms": {
+          "description": "Time of the `core.match_end` (None while running).",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "extra": {
+          "description": "Played after the series was decided (tag `extra`): no result, no awards.",
+          "type": "boolean"
+        },
+        "map": {
+          "description": "Map name (first event of the match with a `map` field).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "match_no": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "team_scores": {
+          "additionalProperties": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "description": "Last reported score per team (`team_scores` / `team_points` of the game's events).",
+          "type": "object"
+        },
+        "winner_team": {
+          "description": "Winner: the confirmed result, else the game's `core.match_end`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "match_no"
+      ],
+      "type": "object"
+    },
     "PlayerNameView": {
       "properties": {
+        "avatar": {
+          "description": "`/avatars/{id}.jpg?v=…` once the controller has the player's Steam profile picture.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "id": {
           "type": "string"
         },
@@ -3724,6 +4608,64 @@
         {
           "const": "off",
           "description": "No recording on this PC; `/admin` shows \"recording off by player\".",
+          "type": "string"
+        }
+      ]
+    },
+    "ReadyCheck": {
+      "description": "One item of a slot's ready check (admin audience).",
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/ReadyCheckKind"
+        },
+        "missing": {
+          "description": "What is missing: player ids (hosts, players, accounts) or map/server text.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "ok": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "kind",
+        "ok",
+        "missing"
+      ],
+      "type": "object"
+    },
+    "ReadyCheckKind": {
+      "oneOf": [
+        {
+          "const": "connector",
+          "description": "The game's connector is connected (games with one).",
+          "type": "string"
+        },
+        {
+          "const": "server",
+          "description": "The game server runs (games with a server; only checked from prepare on).",
+          "type": "string"
+        },
+        {
+          "const": "maps",
+          "description": "The slot has its maps (games that use maps).",
+          "type": "string"
+        },
+        {
+          "const": "hosts",
+          "description": "Host PCs' agents are online (lobby games).",
+          "type": "string"
+        },
+        {
+          "const": "accounts",
+          "description": "Every player of the slot has an account of the game's kind.",
+          "type": "string"
+        },
+        {
+          "const": "players",
+          "description": "Every player is in the game (warmup and live).",
           "type": "string"
         }
       ]
@@ -3825,6 +4767,29 @@
           "type": "object"
         },
         {
+          "description": "Move a queued clip to position `to` (0 = next; past the end = last).",
+          "properties": {
+            "clip": {
+              "type": "string"
+            },
+            "cmd": {
+              "const": "move",
+              "type": "string"
+            },
+            "to": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "cmd",
+            "clip",
+            "to"
+          ],
+          "type": "object"
+        },
+        {
           "properties": {
             "cmd": {
               "const": "clear_queue",
@@ -3897,12 +4862,63 @@
             "volume"
           ],
           "type": "object"
+        },
+        {
+          "description": "A break: party-wide highlights on the screen, optionally until a time.",
+          "properties": {
+            "cmd": {
+              "const": "break",
+              "type": "string"
+            },
+            "minutes": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "text": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "cmd"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cmd": {
+              "const": "end_break",
+              "type": "string"
+            }
+          },
+          "required": [
+            "cmd"
+          ],
+          "type": "object"
         }
       ]
     },
     "ScreenControl": {
       "description": "Main screen settings from the iPad remote (DESIGN 5.3 \"Screen remote\"). The lifecycle drives\nthe screen: every lifecycle change sets `view` back to `auto`.",
       "properties": {
+        "break_info": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BreakInfo"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "A break between games (cleared when a slot starts to prepare)."
+        },
         "changed_ms": {
           "format": "int64",
           "type": "integer"
@@ -3933,6 +4949,14 @@
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
+        },
+        "suggested": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {},
+          "description": "Queued clips a player suggested from their page (clip id → player); at most\n[`MAX_SUGGESTIONS`] of a player's suggestions wait in the queue at once.",
+          "type": "object"
         },
         "view": {
           "$ref": "#/$defs/ScreenView"
@@ -3989,6 +5013,50 @@
       ],
       "type": "string"
     },
+    "SeriesMap": {
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "points": {
+          "additionalProperties": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "default": {},
+          "description": "Points (round wins) per team on this map.",
+          "type": "object"
+        },
+        "state": {
+          "$ref": "#/$defs/SeriesMapState"
+        },
+        "winner": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "state"
+      ],
+      "type": "object"
+    },
+    "SeriesMapState": {
+      "enum": [
+        "played",
+        "current",
+        "next",
+        "skipped"
+      ],
+      "type": "string"
+    },
     "ServerOp": {
       "oneOf": [
         {
@@ -4032,6 +5100,590 @@
         {
           "const": "none",
           "description": "No server for this game (P2P / client-side games).",
+          "type": "string"
+        }
+      ]
+    },
+    "SetupDoc": {
+      "description": "The whole event config as the setup editor (`/admin/setup`) edits it. The controller stores\nit (its database is the source of truth); `config/event.toml`, the roster file and the rule\nfiles only seed it and are offered for import when they change.",
+      "properties": {
+        "games": {
+          "additionalProperties": {
+            "$ref": "#/$defs/SetupGame"
+          },
+          "description": "`[games.<game>]` tables by game.",
+          "type": "object"
+        },
+        "party": {
+          "$ref": "#/$defs/SetupParty"
+        },
+        "players": {
+          "items": {
+            "$ref": "#/$defs/SetupPlayer"
+          },
+          "type": "array"
+        },
+        "rules": {
+          "description": "Clip, stat and award rules: one TOML text per file.",
+          "items": {
+            "$ref": "#/$defs/SetupRuleFile"
+          },
+          "type": "array"
+        },
+        "slots": {
+          "description": "The schedule, in order.",
+          "items": {
+            "$ref": "#/$defs/SetupSlot"
+          },
+          "type": "array"
+        },
+        "teams": {
+          "items": {
+            "$ref": "#/$defs/SetupTeam"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "party",
+        "teams",
+        "players",
+        "slots",
+        "games",
+        "rules"
+      ],
+      "type": "object"
+    },
+    "SetupExport": {
+      "description": "`GET /api/admin/setup/export`: the current config as files (`./config-pull.sh` writes them\nback to the repo; the roster goes to `~/.config/lan-party/roster.toml`).",
+      "properties": {
+        "event_toml": {
+          "type": "string"
+        },
+        "roster_toml": {
+          "type": "string"
+        },
+        "rules": {
+          "items": {
+            "$ref": "#/$defs/SetupRuleFile"
+          },
+          "type": "array"
+        },
+        "version": {
+          "format": "int64",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "version",
+        "event_toml",
+        "roster_toml",
+        "rules"
+      ],
+      "type": "object"
+    },
+    "SetupGame": {
+      "properties": {
+        "clip_buffer_s": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ClipBufferSetting"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "clips_until_slot_end": {
+          "type": "boolean"
+        },
+        "extra": {
+          "additionalProperties": true,
+          "description": "Every other key of `[games.<game>]` (connector settings).",
+          "type": "object"
+        }
+      },
+      "required": [
+        "clips_until_slot_end",
+        "extra"
+      ],
+      "type": "object"
+    },
+    "SetupImportRequest": {
+      "description": "`POST /api/admin/setup/import`: take the config files as the new version.",
+      "properties": {
+        "base": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "base"
+      ],
+      "type": "object"
+    },
+    "SetupParty": {
+      "properties": {
+        "clip_like_score": {
+          "description": "Rating points per 👍 on a clip; `None` = the default (50).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "end": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "start": {
+          "description": "RFC 3339.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "start",
+        "end"
+      ],
+      "type": "object"
+    },
+    "SetupPlayer": {
+      "properties": {
+        "among_us_name": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "chained_name": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "minecraft_uuid": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "riot_id": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "steam64": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tabg_name": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "team": {
+          "type": "string"
+        },
+        "tm_login": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "team"
+      ],
+      "type": "object"
+    },
+    "SetupRestoreRequest": {
+      "description": "`POST /api/admin/setup/restore`: make an older version the current one (as a new version).",
+      "properties": {
+        "base": {
+          "type": "string"
+        },
+        "version": {
+          "format": "int64",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "base",
+        "version"
+      ],
+      "type": "object"
+    },
+    "SetupResult": {
+      "description": "Answer of a check, save, restore or import. `409` when `base` is stale.",
+      "properties": {
+        "changes": {
+          "description": "What the save changes / changed.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "errors": {
+          "description": "Why it cannot be saved (nothing was changed).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "saved": {
+          "type": "boolean"
+        },
+        "view": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SetupView"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The new state after a save."
+        },
+        "warnings": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "saved",
+        "errors",
+        "warnings",
+        "changes"
+      ],
+      "type": "object"
+    },
+    "SetupRuleFile": {
+      "properties": {
+        "file": {
+          "description": "Relative path like `rules/cs2.toml`.",
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "file",
+        "text"
+      ],
+      "type": "object"
+    },
+    "SetupSaveRequest": {
+      "description": "`PUT /api/admin/setup`: check (`dry_run`) or save the whole config.",
+      "properties": {
+        "base": {
+          "type": "string"
+        },
+        "doc": {
+          "$ref": "#/$defs/SetupDoc"
+        },
+        "dry_run": {
+          "default": false,
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "base",
+        "doc"
+      ],
+      "type": "object"
+    },
+    "SetupSlot": {
+      "properties": {
+        "duration_min": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "format": {
+          "description": "`boN` (N odd), `rounds`, `timed` or `session`.",
+          "type": "string"
+        },
+        "game": {
+          "type": "string"
+        },
+        "hosts": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Host PC per team: team id → player id.",
+          "type": "object"
+        },
+        "id": {
+          "type": "string"
+        },
+        "maps": {
+          "description": "In play order: CS2 map names or `<workshop id>:<name>`, Trackmania campaign positions or\nmap uids.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "points": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "settings": {
+          "additionalProperties": true,
+          "description": "Connector settings of this slot.",
+          "type": "object"
+        },
+        "start": {
+          "description": "Planned start, RFC 3339.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "game",
+        "title",
+        "duration_min",
+        "points",
+        "format",
+        "maps",
+        "settings",
+        "hosts"
+      ],
+      "type": "object"
+    },
+    "SetupSlotState": {
+      "properties": {
+        "edit": {
+          "$ref": "#/$defs/SlotEdit"
+        },
+        "has_events": {
+          "description": "Events were logged for this slot (it cannot be deleted).",
+          "type": "boolean"
+        },
+        "slot": {
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/SlotStatus"
+        }
+      },
+      "required": [
+        "slot",
+        "status",
+        "edit",
+        "has_events"
+      ],
+      "type": "object"
+    },
+    "SetupSource": {
+      "oneOf": [
+        {
+          "const": "seed",
+          "description": "First start: taken from the config files.",
+          "type": "string"
+        },
+        {
+          "const": "import",
+          "description": "The config files were imported.",
+          "type": "string"
+        },
+        {
+          "const": "ui",
+          "description": "Saved in the setup editor.",
+          "type": "string"
+        },
+        {
+          "const": "restore",
+          "description": "An older version restored.",
+          "type": "string"
+        }
+      ]
+    },
+    "SetupTeam": {
+      "properties": {
+        "color": {
+          "description": "`#rrggbb`.",
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "color"
+      ],
+      "type": "object"
+    },
+    "SetupVersionView": {
+      "description": "One saved version of the config (newest first in [`SetupView::history`]).",
+      "properties": {
+        "created_ms": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "id": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "source": {
+          "$ref": "#/$defs/SetupSource"
+        },
+        "summary": {
+          "description": "What changed against the version before (`party name: A → B`, ...).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "created_ms",
+        "source",
+        "summary"
+      ],
+      "type": "object"
+    },
+    "SetupView": {
+      "description": "`GET /api/admin/setup`.",
+      "properties": {
+        "base": {
+          "description": "Send it back with a change: a save is refused when the config changed in between (another\nadmin saved, an account was linked, the files were imported).",
+          "type": "string"
+        },
+        "doc": {
+          "$ref": "#/$defs/SetupDoc",
+          "description": "The config in effect (accounts linked in `/admin` or by players are in the roster)."
+        },
+        "file_errors": {
+          "description": "Errors of the config files (nothing to import until they are fixed).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "files_changed": {
+          "description": "The config files changed since they were last imported (only offered: an import replaces\nwhat was edited here).",
+          "type": "boolean"
+        },
+        "games": {
+          "description": "Games the controller knows.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "history": {
+          "description": "Newest first, at most 50.",
+          "items": {
+            "$ref": "#/$defs/SetupVersionView"
+          },
+          "type": "array"
+        },
+        "roster_is_example": {
+          "type": "boolean"
+        },
+        "slots": {
+          "items": {
+            "$ref": "#/$defs/SetupSlotState"
+          },
+          "type": "array"
+        },
+        "version": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "warnings": {
+          "description": "Probable mistakes in the current config.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "base",
+        "version",
+        "doc",
+        "roster_is_example",
+        "slots",
+        "games",
+        "warnings",
+        "files_changed",
+        "file_errors",
+        "history"
+      ],
+      "type": "object"
+    },
+    "SlotChecks": {
+      "properties": {
+        "checks": {
+          "items": {
+            "$ref": "#/$defs/ReadyCheck"
+          },
+          "type": "array"
+        },
+        "slot": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "slot",
+        "checks"
+      ],
+      "type": "object"
+    },
+    "SlotEdit": {
+      "description": "What may change in a slot that has started.",
+      "oneOf": [
+        {
+          "const": "any",
+          "description": "Not started: anything, and it can be deleted.",
+          "type": "string"
+        },
+        {
+          "const": "running",
+          "description": "Prepare, warm-up, live: title, start, length and points (maps: \"Change the game\").",
+          "type": "string"
+        },
+        {
+          "const": "finished",
+          "description": "Ended, in review or done: also points and format (results are recomputed).",
           "type": "string"
         }
       ]
@@ -4107,6 +5759,20 @@
         "id": {
           "type": "string"
         },
+        "join_hint": {
+          "description": "One line on how to join (`join_hint` in the slot's settings or `[games.<g>]`), shown on\nthe player page next to the connector's join info.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "join_url": {
+          "description": "Link that starts the game and joins our server (`steam://connect/...` for CS2), for the\nplayer page and the agent's tray menu (user 2026-12-06). None: the game cannot be joined\nby a link.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "maps": {
           "items": {
             "type": "string"
@@ -4147,6 +5813,13 @@
             "null"
           ]
         },
+        "played": {
+          "description": "Matches seen in the events, with their map (games where a match is one map: Trackmania,\nCS2), score and end time. Labels: \"Map {match_no} · {map}\".",
+          "items": {
+            "$ref": "#/$defs/PlayedMatchView"
+          },
+          "type": "array"
+        },
         "points": {
           "format": "uint32",
           "minimum": 0,
@@ -4166,6 +5839,10 @@
             "integer",
             "null"
           ]
+        },
+        "settings": {
+          "default": null,
+          "description": "The planned game settings of the slot: the game's `[games.<g>]` values overlaid with the\nslot's `settings` (the defaults of the live settings fields in `/admin`)."
         },
         "started_ms": {
           "description": "Actual times from lifecycle events (live start, ended).",
@@ -4257,6 +5934,14 @@
           },
           "type": "array"
         },
+        "checks": {
+          "default": [],
+          "description": "Ready checks of the current and the next slot (admin audience).",
+          "items": {
+            "$ref": "#/$defs/SlotChecks"
+          },
+          "type": "array"
+        },
         "clips": {
           "items": {
             "$ref": "#/$defs/ClipView"
@@ -4315,11 +6000,13 @@
         "screen": {
           "$ref": "#/$defs/ScreenControl",
           "default": {
+            "break_info": null,
             "changed_ms": 0,
             "paused": false,
             "play": null,
             "queue": [],
             "skip": 0,
+            "suggested": {},
             "view": "auto",
             "volume": 100
           },
@@ -4359,6 +6046,14 @@
         "now_ms"
       ],
       "type": "object"
+    },
+    "StopUnit": {
+      "description": "Where a \"stop after\" stops.",
+      "enum": [
+        "round",
+        "map"
+      ],
+      "type": "string"
     },
     "TabgEvent": {
       "description": "TABG events.",
@@ -5094,9 +6789,30 @@
     "UnknownPlayer": {
       "description": "A game account that belongs to nobody in the roster yet.",
       "properties": {
+        "at_pc_of": {
+          "description": "Filled by the controller (admin audience): the player at that address or device.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "device": {
+          "description": "The LPC device the account was seen on, when the connector knows it (the host PC of a\ngame that runs on a player's PC, the local LoL client).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "id": {
           "description": "The account id (`Player.steam64`, `Player.tm_login`, ...).",
           "type": "string"
+        },
+        "ip": {
+          "description": "LAN address the game server saw the player come from (no port). The controller links\nthe account to the player whose LPC agent runs at that address (user 2026-12-06).",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "kind": {
           "$ref": "#/$defs/IdentityKind"
@@ -5125,8 +6841,17 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "Root of the UI schema: lists every type the web app uses, so that TypeScript generation\n(`web`, `npm run gen:types`) emits all of them. Never sent over the wire itself.",
   "properties": {
+    "account_input": {
+      "$ref": "#/$defs/AccountInput"
+    },
+    "account_ref": {
+      "$ref": "#/$defs/AccountRef"
+    },
     "agent_settings": {
       "$ref": "#/$defs/AgentSettings"
+    },
+    "caption": {
+      "$ref": "#/$defs/CaptionRequest"
     },
     "clip": {
       "$ref": "#/$defs/ClipView"
@@ -5155,14 +6880,26 @@
     "lifecycle": {
       "$ref": "#/$defs/LifecycleRequest"
     },
+    "like": {
+      "$ref": "#/$defs/LikeRequest"
+    },
     "login": {
       "$ref": "#/$defs/LoginRequest"
+    },
+    "map_catalog": {
+      "$ref": "#/$defs/MapCatalog"
+    },
+    "map_option": {
+      "$ref": "#/$defs/MapOption"
     },
     "me": {
       "$ref": "#/$defs/MeView"
     },
     "message": {
       "$ref": "#/$defs/UiMessage"
+    },
+    "my_accounts": {
+      "$ref": "#/$defs/MyAccounts"
     },
     "pair_link_choice": {
       "$ref": "#/$defs/PairLinkChoice"
@@ -5187,6 +6924,24 @@
     },
     "server_op": {
       "$ref": "#/$defs/ServerOpRequest"
+    },
+    "setup": {
+      "$ref": "#/$defs/SetupView"
+    },
+    "setup_export": {
+      "$ref": "#/$defs/SetupExport"
+    },
+    "setup_import": {
+      "$ref": "#/$defs/SetupImportRequest"
+    },
+    "setup_restore": {
+      "$ref": "#/$defs/SetupRestoreRequest"
+    },
+    "setup_result": {
+      "$ref": "#/$defs/SetupResult"
+    },
+    "setup_save": {
+      "$ref": "#/$defs/SetupSaveRequest"
     },
     "state": {
       "$ref": "#/$defs/State"
@@ -5218,7 +6973,20 @@
     "roster",
     "device",
     "clip",
-    "event"
+    "like",
+    "caption",
+    "event",
+    "setup",
+    "setup_save",
+    "setup_restore",
+    "setup_import",
+    "setup_result",
+    "setup_export",
+    "map_catalog",
+    "map_option",
+    "my_accounts",
+    "account_input",
+    "account_ref"
   ],
   "title": "UiTypes",
   "type": "object"

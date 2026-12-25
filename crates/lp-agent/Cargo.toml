@@ -21,6 +21,7 @@ thiserror.workspace = true
 ureq = { version = "3", default-features = false }
 ed25519-dalek = { version = "2", default-features = false, features = ["std", "fast"] }
 tungstenite = { version = "0.29", default-features = false, features = ["handshake"] }
+jpeg-encoder = { version = "0.7.1", default-features = false }
 
 [target.'cfg(windows)'.dependencies]
 # TLS for LoL's local APIs only (Windows' own schannel: no OpenSSL, small)

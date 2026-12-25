@@ -8,6 +8,9 @@ Get `lpc-agent.exe` from the [latest release](https://github.com/zDox/lpc-agent/
 It is one portable file: no installer, no admin rights.
 Windows SmartScreen warns because the file is not code-signed: "More info" → "Run anyway".
 
+**Windows 11 with Smart App Control on** blocks it completely, without "Run anyway". Check first: Windows Security → App & browser control → Smart App Control settings.
+"Off" is fine, otherwise switch it off for the party. With Windows up to date and optional diagnostic data on you can switch it on again later without reinstalling.
+
 ## Before the party
 Start it at home and choose **Check my PC** in its tray menu (icon next to the clock).
 It records 3 seconds (deleted at once) and writes a short report to your desktop; send it to the organiser.

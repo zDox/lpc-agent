@@ -71,11 +71,31 @@ pub fn look_at(ffmpeg: &Path, ts: &Path) -> Result<Sample, String> {
 }
 
 pub fn look_at_bytes(ffmpeg: &Path, ts: Vec<u8>) -> Result<Sample, String> {
-    let mut child = crate::proc::background(ffmpeg)
-        .args(["-v", "error", "-f", "mpegts", "-i", "pipe:0"])
+    decode(ffmpeg, &ts, false)
+}
+
+/// Only the keyframes, on one thread: cheap enough to do while a game runs (all frames cost a
+/// 2-core CPU visible stutter). All frames if the decoder recognises no keyframe.
+pub fn glance_at_bytes(ffmpeg: &Path, ts: &[u8]) -> Result<Sample, String> {
+    match decode(ffmpeg, ts, true) {
+        Ok(s) if s.frames > 0 => Ok(s),
+        _ => decode(ffmpeg, ts, false),
+    }
+}
+
+fn decode(ffmpeg: &Path, ts: &[u8], keyframes_only: bool) -> Result<Sample, String> {
+    let mut cmd = crate::proc::background(ffmpeg);
+    cmd.args(["-v", "error"]);
+    if keyframes_only {
+        cmd.args(["-threads", "1", "-skip_frame", "nokey"]);
+    }
+    let mut child = cmd
+        .args(["-f", "mpegts", "-i", "pipe:0"])
         .args([
             "-vf",
             &format!("scale={}:{}:flags=area,format=gray", THUMB.0, THUMB.1),
+            "-fps_mode",
+            "passthrough", // count what was decoded, no filling up to 60 fps
             "-f",
             "rawvideo",
             "pipe:1",
@@ -86,15 +106,16 @@ pub fn look_at_bytes(ffmpeg: &Path, ts: Vec<u8>) -> Result<Sample, String> {
         .spawn()
         .map_err(|e| e.to_string())?;
     crate::proc::tie(&child);
-    let feeder = child.stdin.take().map(|mut i| {
-        std::thread::spawn(move || {
-            let _ = i.write_all(&ts); // fails if ffmpeg gives up early; its exit code tells why
-        })
-    });
-    let out = child.wait_with_output().map_err(|e| e.to_string())?;
-    if let Some(f) = feeder {
-        let _ = f.join();
-    }
+    let stdin = child.stdin.take();
+    let out = std::thread::scope(|s| {
+        s.spawn(move || {
+            if let Some(mut i) = stdin {
+                let _ = i.write_all(ts); // fails if ffmpeg gives up early; its exit code tells why
+            }
+        });
+        child.wait_with_output()
+    })
+    .map_err(|e| e.to_string())?;
     if !out.status.success() {
         return Err(String::from_utf8_lossy(&out.stderr)
             .lines()
@@ -258,6 +279,25 @@ fn judge(f: &PcFacts, monitors: &[Monitor], separate: &Result<(), String>) -> Ve
     v
 }
 
+/// The GPU counters behind the automatic quality.
+fn gpu_line(r: Result<crate::autoquality::Sample, String>) -> Line {
+    match r {
+        Ok(s) => (
+            Level::Ok,
+            format!(
+                "GPU load readable (3D {:.0} % right now): the quality picks itself",
+                s.three_d
+            ),
+        ),
+        Err(e) => (
+            Level::Warn,
+            format!(
+                "GPU load not readable ({e}): clips stay at 1080p60, the player can still choose"
+            ),
+        ),
+    }
+}
+
 pub fn render(host: &str, results: &[Line], facts: &PcFacts, monitors: &[Monitor]) -> String {
     let worst = if results.iter().any(|r| r.0 == Level::Bad) {
         "PROBLEM: see below"
@@ -326,6 +366,7 @@ pub fn run(cfg: &AgentConfig, paths: &Paths) -> String {
         None => results.push((Level::Bad, "no monitor found".into())),
     }
     results.extend(judge(&facts, &monitors, &crate::platform::can_separate()));
+    results.push(gpu_line(crate::autoquality::probe()));
     for (l, t) in &results {
         crate::info!("check: {l:?} {t}");
     }
@@ -367,6 +408,13 @@ mod tests {
             frames: 178,
             max_luma: 200,
         })
+    }
+
+    #[test]
+    fn gpu_line_says_whether_the_counters_work() {
+        let ok = gpu_line(Ok(crate::autoquality::Sample::default()));
+        assert_eq!(ok.0, Level::Ok);
+        assert_eq!(gpu_line(Err("x".into())).0, Level::Warn);
     }
 
     #[test]
@@ -439,8 +487,12 @@ mod tests {
                 .args(["-c:v", "mpeg2video", "-f", "mpegts", "pipe:1"])
                 .output();
             let Ok(o) = o else { return }; // no ffmpeg here
-            let s = look_at_bytes(Path::new("ffmpeg"), o.stdout).unwrap();
+            let ts = o.stdout;
+            let s = look_at_bytes(Path::new("ffmpeg"), ts.clone()).unwrap();
             assert!(s.frames > 20, "{src}: {s:?}");
+            let k = glance_at_bytes(Path::new("ffmpeg"), &ts).unwrap();
+            assert!(k.frames > 0 && k.frames < 10, "{src}: {k:?}");
+            assert_eq!(k.is_black(), black, "{src}: {k:?}");
             assert_eq!(s.is_black(), black, "{src}: {s:?}");
         }
         assert!(look_at_bytes(Path::new("ffmpeg"), b"junk".to_vec()).is_err());

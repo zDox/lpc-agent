@@ -1,13 +1,14 @@
 //! The player's settings from their page (plan 5.11; brief §3f decisions 4, 5, 9): kept on the
 //! controller per player, mirrored here so the hotkey works before the controller is found.
 
+use crate::autoquality::Level;
 use crate::capture::CaptureSpec;
 use lp_api::{AgentSettings, Quality};
 use std::path::Path;
 
 /// The capture for a quality; `None` = the player turned recording off.
-/// `Auto` keeps the configured capture (1080p60 by default): the agent cannot measure the game's
-/// frame rate without admin rights (ETW), so "agent picks" stays at the default (LOG 2026-12-05).
+/// `Auto` keeps the configured capture (1080p60 by default); the agent steps it down with
+/// [`effective`] from the GPU counters (`autoquality.rs`).
 pub fn spec_for(base: &CaptureSpec, q: Quality) -> Option<CaptureSpec> {
     let mut s = base.clone();
     match q {
@@ -25,6 +26,25 @@ pub fn spec_for(base: &CaptureSpec, q: Quality) -> Option<CaptureSpec> {
         }
     }
     Some(s)
+}
+
+/// The quality that is really recorded: the player's choice, or for "auto" what the agent picked.
+pub fn effective(q: Quality, auto: Level) -> Quality {
+    match (q, auto) {
+        (Quality::Auto, Level::Reduced) => Quality::Low,
+        (Quality::Auto, Level::Off) => Quality::Off,
+        (q, _) => q,
+    }
+}
+
+/// What /admin and the tray show for the recording quality.
+pub fn label(q: Quality, auto: Level) -> String {
+    match q {
+        Quality::Auto => auto.label().to_string(),
+        Quality::High => "high (player): 1080p60".into(),
+        Quality::Low => "low (player): 720p30".into(),
+        Quality::Off => "off (player)".into(),
+    }
 }
 
 pub fn load(file: &Path, hotkey: &str) -> AgentSettings {
@@ -72,6 +92,15 @@ mod tests {
         let mut b = base();
         b.fps = 50;
         assert_eq!(spec_for(&b, Quality::Auto).unwrap().fps, 50);
+    }
+
+    #[test]
+    fn auto_follows_the_agents_level_the_player_wins() {
+        assert_eq!(effective(Quality::Auto, Level::Full), Quality::Auto);
+        assert_eq!(effective(Quality::Auto, Level::Reduced), Quality::Low);
+        assert_eq!(effective(Quality::Auto, Level::Off), Quality::Off);
+        assert_eq!(effective(Quality::High, Level::Off), Quality::High);
+        assert_eq!(label(Quality::Auto, Level::Reduced), "auto: 720p30");
     }
 
     #[test]

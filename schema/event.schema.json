@@ -185,7 +185,7 @@
           "type": "object"
         },
         {
-          "description": "Roles: `actor` = who finished a task, if known.",
+          "description": "Roles: none (the mod only reports the totals). Secret unless the task bar is always shown.",
           "properties": {
             "tasks_done": {
               "format": "uint32",
@@ -210,7 +210,7 @@
           "type": "object"
         },
         {
-          "description": "Roles: `winner` = winning players.",
+          "description": "Public, no participants (the winning players are in the secret `player_game` events).",
           "properties": {
             "reason": {
               "type": "string"
@@ -1932,16 +1932,6 @@
               "minimum": 0,
               "type": "integer"
             },
-            "spawn": {
-              "anyOf": [
-                {
-                  "$ref": "#/$defs/Position"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
             "type": {
               "const": "round_start",
               "type": "string"
@@ -1951,6 +1941,31 @@
             "type",
             "head_start_ms",
             "round_length_ms"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "World and start of the round (use with `secret` slot_end: a replay plays the same one).\n`seed` is text, it does not fit into a JSON number everywhere. Roles: `runner`.",
+          "properties": {
+            "seed": {
+              "type": "string"
+            },
+            "start": {
+              "$ref": "#/$defs/Position"
+            },
+            "type": {
+              "const": "round_world",
+              "type": "string"
+            },
+            "world": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "world",
+            "seed",
+            "start"
           ],
           "type": "object"
         },
@@ -2562,12 +2577,21 @@
     },
     "PeakRunEnd": {
       "description": "Why a run ended.",
-      "enum": [
-        "time",
-        "summit",
-        "wipe"
-      ],
-      "type": "string"
+      "oneOf": [
+        {
+          "enum": [
+            "time",
+            "summit",
+            "wipe"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "ended",
+          "description": "The game ended the run in another way (neither summit nor wipe).",
+          "type": "string"
+        }
+      ]
     },
     "Position": {
       "description": "A block position.",

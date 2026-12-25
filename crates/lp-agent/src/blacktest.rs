@@ -97,7 +97,7 @@ pub fn start(
                     continue;
                 };
                 // no frames or not decodable is not "black": the capture supervisor handles that
-                let Ok(sample) = check::look_at_bytes(&ffmpeg, cut.ts) else {
+                let Ok(sample) = check::glance_at_bytes(&ffmpeg, &cut.ts) else {
                     continue;
                 };
                 if sample.frames == 0 || s.load(Ordering::Relaxed) {
